@@ -49,6 +49,18 @@ If startup fails, inspect `docker compose logs mysql`. A failed import may leave
 **Only for disposable data**, run `docker compose down --volumes` to delete the project's database volume
 before retrying a fresh installation.
 
+## Run integration tests
+
+With Docker running and the Compose plugin installed, run this command from the repository root.
+
+```sh
+./tests/run.sh
+```
+
+Each run loads [sql/create.sql](sql/create.sql) into a temporary MySQL 8.4 container with in-memory storage.
+The tests use no host ports or existing database volumes and require no `.env` file.
+The script prints the results, removes the container on exit and returns a nonzero status on failure.
+
 ## Install on an existing MySQL server
 
 From the repository root, use a MySQL account with permission to create the database and its objects.

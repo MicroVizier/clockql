@@ -1,0 +1,20 @@
+services:
+  mysql:
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4
+    # Only the local client inside this disposable container can reach MySQL.
+    network_mode: none
+    environment:
+      TZ: Europe/Prague
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_ROOT_HOST: localhost
+    tmpfs:
+      - /var/lib/mysql
+    volumes:
+      - ../sql/create.sql:/docker-entrypoint-initdb.d/create.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s

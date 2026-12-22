@@ -205,6 +205,10 @@ delimiter |
 CREATE TRIGGER log_after_update AFTER UPDATE ON log
 FOR EACH ROW
 BEGIN
+	if old.dt <> new.dt then
+		call calc_sumec(old.dt);
+	end if;
+
 	call calc_sumec(new.dt);
 END|
 delimiter ;

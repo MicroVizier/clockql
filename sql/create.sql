@@ -290,6 +290,7 @@ DROP FUNCTION IF EXISTS `time_target`;
 DELIMITER |
 CREATE FUNCTION `time_target`(_dt date) 
 RETURNS time
+READS SQL DATA
 BEGIN
 	declare result time;    
 	

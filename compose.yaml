@@ -1,0 +1,26 @@
+services:
+  mysql:
+    container_name: overtime
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4
+    environment:
+      TZ: Europe/Prague
+      MYSQL_DATABASE: overtime
+      MYSQL_USER: overtime
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_ROOT_HOST: localhost
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3308}:3306"
+    volumes:
+      - mysql-overtime-data:/var/lib/mysql
+      - ./sql/create.sql:/docker-entrypoint-initdb.d/create.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+volumes:
+  mysql-overtime-data:

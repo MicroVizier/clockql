@@ -12,21 +12,58 @@ Ideal solution for SQL enthusiasts who need to easily report time spent on a pro
 * Time category (job, holiday, other)
 * Eight-hour workday target (built in)
 
-## Instalation
+## Run locally with Docker Compose
 
-Run whole SQL script (located in sql directory) from an arbitrary MySQL client. 
-For example, bash line on Linux:
-```
-mysql < path/to/overtime/sql/overtime.sql
+Install Docker with the Compose plugin. From the repository root, create your local configuration once.
+
+```sh
+cp .env.example .env
 ```
 
-## Usages
+Set different, non-empty passwords for `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` in `.env`.
+Git ignores this file. Change `MYSQL_PORT` if port 3308 is already in use.
+
+```sh
+docker compose up -d --wait
+docker compose exec mysql mysql -u overtime -p overtime
+```
+
+Enter `MYSQL_PASSWORD` when prompted. To check the installation, run the following query in the MySQL client.
+
+```sql
+SELECT VERSION(), CURRENT_TIMESTAMP(), time_target(CURRENT_DATE());
+```
+
+For a desktop SQL client, connect to `127.0.0.1:3308` with username and database `overtime`.
+MySQL 8.4 uses `utf8mb4` and the container's local time zone is `Europe/Prague`.
+
+### Stop and restart
+
+Exit the MySQL client with `exit`. Run `docker compose down` to stop the service and keep the data.
+Run `docker compose up -d --wait` to start it again.
+
+MySQL initializes accounts and runs [sql/create.sql](sql/create.sql) only when the data volume is empty.
+Editing passwords in `.env` or changing the SQL script has no effect on an existing database.
+
+If startup fails, inspect `docker compose logs mysql`. A failed import may leave a partially initialized database.
+**Only for disposable data**, run `docker compose down --volumes` to delete the project's database volume
+before retrying a fresh installation.
+
+## Install on an existing MySQL server
+
+From the repository root, use a MySQL account with permission to create the database and its objects.
+
+```sh
+mysql -u root -p < sql/create.sql
+```
+
+## Usage
 
 ### Run time tracking (if not running) and return working time per today.
 ```CALL overtime.run();```
 
 ### Stop time tracking and return working time per today.
-```CALL overtime.run();```
+```CALL overtime.pause();```
 
 ### Stop my job and add extra 10 min.
 ```CALL overtime.pausePlus('0:10');```
@@ -50,7 +87,10 @@ mysql < path/to/overtime/sql/overtime.sql
 ```insert into overtime.log (`type`, dt, `start`, total) values ('holiday', '2017-06-14', '08:00', '08:00');```
 
 ### A visit to a doctor.
-```insert into overtime.log (`type`, dt, `start`, `end`, note) values ('other', '2017-07-18', '13:38', '15:04', 'Doctor visit');```
+```sql
+insert into overtime.log (`type`, dt, `start`, `end`, note)
+values ('other', '2017-07-18', '13:38', '15:04', 'Doctor visit');
+```
     
 ### How to insert day off (national holiday).
 ```insert ignore freeday (dt) values ('2017-07-05'),('2017-07-06'),('2017-09-28');```

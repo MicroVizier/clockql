@@ -54,4 +54,7 @@ mysql < path/to/overtime/sql/overtime.sql
     
 ### How to insert day off (national holiday).
 ```insert ignore freeday (dt) values ('2017-07-05'),('2017-07-06'),('2017-09-28');```
- 
+
+## License
+
+Overtime is licensed under the [MIT License](LICENSE).

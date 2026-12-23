@@ -1,7 +1,6 @@
-# Overtime
+# ClockQL
 
-Record and track working time with overtime by MySQL. 
-Ideal solution for SQL enthusiasts who need to easily report time spent on a project.
+ClockQL tracks working hours and calculates overtime in MySQL using only SQL.
 
 ## Features
 
@@ -25,7 +24,7 @@ Git ignores this file. Change `MYSQL_PORT` if port 3308 is already in use.
 
 ```sh
 docker compose up -d --wait
-docker compose exec mysql mysql -u overtime -p overtime
+docker compose exec mysql mysql -u clockql -p clockql
 ```
 
 Enter `MYSQL_PASSWORD` when prompted. To check the installation, run the following query in the MySQL client.
@@ -34,7 +33,7 @@ Enter `MYSQL_PASSWORD` when prompted. To check the installation, run the followi
 SELECT VERSION(), CURRENT_TIMESTAMP(), time_target(CURRENT_DATE());
 ```
 
-For a desktop SQL client, connect to `127.0.0.1:3308` with username and database `overtime`.
+For a desktop SQL client, connect to `127.0.0.1:3308` with username and database `clockql`.
 MySQL 8.4 uses `utf8mb4` and the container's local time zone is `Europe/Prague`.
 
 ### Stop and restart
@@ -72,35 +71,35 @@ mysql -u root -p < sql/create.sql
 ## Usage
 
 ### Run time tracking (if not running) and return working time per today.
-```CALL overtime.run();```
+```CALL clockql.run();```
 
 ### Stop time tracking and return working time per today.
-```CALL overtime.pause();```
+```CALL clockql.pause();```
 
 ### Stop my job and add extra 10 min.
-```CALL overtime.pausePlus('0:10');```
+```CALL clockql.pausePlus('0:10');```
 
 ### Today report.
-```SELECT * FROM overtime.log where dt = CURRENT_DATE() order by `start`;```
+```SELECT * FROM clockql.log where dt = CURRENT_DATE() order by `start`;```
 
 ### Last month track.
-```SELECT * FROM overtime.report_last_month;```
+```SELECT * FROM clockql.report_last_month;```
 
 ### Summary for last month.
-```SELECT * FROM overtime.sum_last_month;```
+```SELECT * FROM clockql.sum_last_month;```
 
 ### Summary for this month up to yesterday.
-```SELECT * FROM overtime.sum_this_month;```
+```SELECT * FROM clockql.sum_this_month;```
 
 ### Example of manually entering 8 hours job that started at 7 o'clock.
-```insert into overtime.log (dt, `start`, total) values ('2017-05-02', '07:00', '08:00');```
+```insert into clockql.log (dt, `start`, total) values ('2017-05-02', '07:00', '08:00');```
     
 ### Example of manually entering of one day leave (multi-day range cannot be entered).
-```insert into overtime.log (`type`, dt, `start`, total) values ('holiday', '2017-06-14', '08:00', '08:00');```
+```insert into clockql.log (`type`, dt, `start`, total) values ('holiday', '2017-06-14', '08:00', '08:00');```
 
 ### A visit to a doctor.
 ```sql
-insert into overtime.log (`type`, dt, `start`, `end`, note)
+insert into clockql.log (`type`, dt, `start`, `end`, note)
 values ('other', '2017-07-18', '13:38', '15:04', 'Doctor visit');
 ```
     
@@ -109,4 +108,4 @@ values ('other', '2017-07-18', '13:38', '15:04', 'Doctor visit');
 
 ## License
 
-Overtime is licensed under the [MIT License](LICENSE).
+ClockQL is licensed under the [MIT License](LICENSE).

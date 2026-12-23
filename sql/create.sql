@@ -6,34 +6,34 @@
     -- INSTALACE: stačí spustit tento krátký skript.
     
     -- Spustí měření. Pokud už nějaké běží, nedělá nic. Vrací už odpracovaný čas za den.
-    CALL overtime.run();
+    CALL clockql.run();
     
     -- Ukončí měření, pokud nějaké běží. Vrací odpracovaný čas za den.
-	CALL overtime.pause();
+	CALL clockql.pause();
     
     -- Vím, že budu končit za 10 minut.
-	CALL overtime.pausePlus('0:10');
+	CALL clockql.pausePlus('0:10');
     
     -- Zobrazí dnešní měření.
-    SELECT * FROM overtime.log where dt = CURRENT_DATE() order by `start`;
+    SELECT * FROM clockql.log where dt = CURRENT_DATE() order by `start`;
     
     -- Report za poslední měsíc.
-	SELECT * FROM overtime.report_last_month;
+	SELECT * FROM clockql.report_last_month;
     
     -- Součty za poslední měsíc.
-	SELECT * FROM overtime.sum_last_month;
+	SELECT * FROM clockql.sum_last_month;
     
     -- Součty za tento měsíc do včerejšího dne.
-	SELECT * FROM overtime.sum_this_month;
+	SELECT * FROM clockql.sum_this_month;
     
     -- Ruční zadání osmihodinové práce začínající v sedm ráno.
-    insert into overtime.log (dt, `start`, total) values ('2017-05-02', '07:00', '08:00');
+    insert into clockql.log (dt, `start`, total) values ('2017-05-02', '07:00', '08:00');
     
     -- Ruční zadání jednodenní dovolené (vícedenní rozsah není možné zadávat).
-    insert into overtime.log (`type`, dt, `start`, total) values ('holiday', '2017-06-14', '08:00', '08:00');
+    insert into clockql.log (`type`, dt, `start`, total) values ('holiday', '2017-06-14', '08:00', '08:00');
 
     -- Ruční zadání návštěvy lékaře.
-    insert into overtime.log (`type`, dt, `start`, `end`, note) values ('other', '2017-07-18', '13:38', '15:04', 'Návštěva lékaře');
+    insert into clockql.log (`type`, dt, `start`, `end`, note) values ('other', '2017-07-18', '13:38', '15:04', 'Návštěva lékaře');
     
      -- Příklad zadání volných dní (svátků).
 	insert ignore freeday (dt) values ('2017-07-05'),('2017-07-06'),('2017-09-28');
@@ -41,9 +41,9 @@
     -- Pokud je práce ve dni volna připadajícího na den po-pá, musí se upravit sumec.target na 0 (o svátcích aplikace nic neví, pokud nejsou v tabulce freeday).
 */
 
-CREATE DATABASE IF NOT EXISTS `overtime`; -- DEFAULT CHARACTER SET utf8 COLLATE utf8_czech_ci;
+CREATE DATABASE IF NOT EXISTS `clockql`; -- DEFAULT CHARACTER SET utf8 COLLATE utf8_czech_ci;
 
-USE overtime;
+USE clockql;
 
 CREATE TABLE IF NOT EXISTS `sumec` ( -- součty za den
 	`dt` date not null,
@@ -104,7 +104,7 @@ SEC_TO_TIME(SUM(TIME_TO_SEC(target))) `norma`,
 TIME_FORMAT(SEC_TO_TIME(SUM(TIME_TO_SEC(overtime))), '%T') `přesčas`,
 SEC_TO_TIME(SUM(TIME_TO_SEC(free))) `den volna`,
 SEC_TO_TIME(SUM(TIME_TO_SEC(total))) `celkem za měsíc`
-FROM overtime.sumec 
+FROM clockql.sumec
 WHERE dt BETWEEN 
 	ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(),INTERVAL 2 MONTH)), INTERVAL 1 DAY)
 	AND 
@@ -117,7 +117,7 @@ SEC_TO_TIME(SUM(TIME_TO_SEC(target))) `norma`,
 SEC_TO_TIME(SUM(TIME_TO_SEC(overtime))) `přesčas`,
 SEC_TO_TIME(SUM(TIME_TO_SEC(free))) `den volna`,
 SEC_TO_TIME(SUM(TIME_TO_SEC(total))) `celkem za měsíc`
-FROM overtime.sumec 
+FROM clockql.sumec
 WHERE dt BETWEEN 
 	ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(),INTERVAL 1 MONTH)), INTERVAL 1 DAY)
 	AND 

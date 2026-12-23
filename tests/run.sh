@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 
 compose() {
-    docker compose -f compose.yaml -p "overtime-test-$$" "$@"
+    docker compose -f compose.yaml -p "clockql-test-$$" "$@"
 }
 
 trap 'compose down' EXIT
@@ -13,4 +13,4 @@ if ! compose up -d --wait; then
     compose logs mysql
     exit 1
 fi
-compose exec -T mysql mysql -uroot --batch --skip-column-names overtime < integration.sql
+compose exec -T mysql mysql -uroot --batch --skip-column-names clockql < integration.sql

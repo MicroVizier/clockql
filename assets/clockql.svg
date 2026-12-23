@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-labelledby="title">
+  <title id="title">ClockQL</title>
+  <g fill="none" stroke="#085FF5">
+    <path d="M95.6 85.86A44 44 0 1 0 85.86 95.6" stroke-width="12"/>
+    <path d="M60 60V34" stroke-width="9" stroke-linecap="round"/>
+  </g>
+  <path d="M60 60L103 103" stroke="#00C9AD" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="60" cy="60" r="7.5" fill="#00C9AD"/>
+</svg>

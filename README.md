@@ -1,8 +1,20 @@
-# ClockQL
+<div align="center">
+
+# <img src="assets/clockql.svg" alt="" width="32" height="32" align="middle"> ClockQL
+
+**Time tracking in pure SQL.**
 
 [![CI][ci-badge]][ci-workflow]
 [![MySQL 8.4][mysql-badge]][mysql-manual]
 [![MIT License][license-badge]](LICENSE)
+
+[Docker Compose](#installation-with-docker-compose) ·
+[MySQL](#installation-on-an-existing-mysql-server) ·
+[Usage](#usage) ·
+[Reports](#reports) ·
+[Testing](#run-integration-tests)
+
+</div>
 
 Track working hours and calculate overtime directly in MySQL. ClockQL uses stored procedures to run a timer,
 triggers to update daily totals, and views to report monthly hours. All of it lives in [one SQL script](sql/create.sql).

@@ -160,9 +160,7 @@ SELECT * FROM clockql.current_month_summary;
 In `previous_month_report`, `duration` belongs to one entry and `daily_duration` repeats for every entry
 on that date. Use the summary views for monthly totals to avoid counting the same day more than once.
 
-**Known limitation.** On MySQL 8.4.5, both previous-month views can truncate negative overtime values
-to eight characters (for example, `-07:15:0` instead of `-07:15:00`). Use `daily_summary.overtime`
-for calculations that require the full signed time value.
+All three views return `overtime` as a MySQL `TIME` value, preserving the sign and seconds (for example, `-07:15:37`).
 
 ## Run integration tests
 

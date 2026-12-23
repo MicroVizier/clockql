@@ -104,7 +104,7 @@ SELECT
     time_entry.duration,
     CAST(TIME_TO_SEC(time_entry.duration) / (60 * 60) AS DECIMAL(10, 2)) AS duration_hours,
     daily_summary.target_time,
-    TIME_FORMAT(daily_summary.overtime, '%T') AS overtime,
+    daily_summary.overtime,
     daily_summary.time_off,
     daily_summary.duration AS daily_duration,
     time_entry.entry_type,
@@ -120,7 +120,7 @@ DROP VIEW IF EXISTS `previous_month_summary`;
 CREATE VIEW previous_month_summary AS
 SELECT
     SEC_TO_TIME(SUM(TIME_TO_SEC(target_time))) AS target_time,
-    TIME_FORMAT(SEC_TO_TIME(SUM(TIME_TO_SEC(overtime))), '%T') AS overtime,
+    SEC_TO_TIME(SUM(TIME_TO_SEC(overtime))) AS overtime,
     SEC_TO_TIME(SUM(TIME_TO_SEC(time_off))) AS time_off,
     SEC_TO_TIME(SUM(TIME_TO_SEC(duration))) AS monthly_duration
 FROM clockql.daily_summary

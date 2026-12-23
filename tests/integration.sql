@@ -64,6 +64,23 @@ CALL check_result('Report uses Monday-based weekdays and decimal hours',
     (SELECT weekday_number = 3 AND duration = '01:30:00' AND duration_hours = 1.50
      FROM previous_month_report WHERE work_date = '2023-12-27'));
 
+-- A nonzero final digit exposes truncation even if a client accepts single-digit seconds.
+INSERT INTO time_entry (work_date, start_time, duration) VALUES ('2023-12-26', '09:00', '00:44:23');
+CALL check_result('Previous month report preserves negative overtime to the second',
+    (SELECT CAST(overtime AS CHAR) = '-07:15:37'
+     FROM previous_month_report WHERE work_date = '2023-12-26'));
+
+-- A direct comparison can bypass the view's declared width. Clients must receive TIME, not a short string.
+CALL check_result('Both previous month views expose overtime as TIME',
+    (SELECT COUNT(*) = 2
+     FROM information_schema.columns
+     WHERE table_schema = DATABASE() AND table_name IN ('previous_month_report', 'previous_month_summary')
+       AND column_name = 'overtime' AND data_type = 'time'));
+
+-- The new deficit combines with the 6h30 shortfall on Dec 27 and 2h surplus on Dec 29.
+CALL check_result('Previous month summary preserves the signed balance to the second',
+    (SELECT CAST(overtime AS CHAR) = '-11:45:37' FROM previous_month_summary));
+
 -- A weekday holiday and a Saturday should both count all work as time off in lieu.
 INSERT INTO holiday (work_date) VALUES ('2024-01-05');
 INSERT INTO time_entry (work_date, start_time, duration) VALUES

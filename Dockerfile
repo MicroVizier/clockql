@@ -1,5 +1,10 @@
 FROM mysql:8.4
 
+LABEL org.opencontainers.image.title="ClockQL" \
+      org.opencontainers.image.description="Track working hours and calculate overtime directly in MySQL." \
+      org.opencontainers.image.source="https://github.com/MicroVizier/clockql" \
+      org.opencontainers.image.licenses="MIT"
+
 COPY LICENSE /usr/share/doc/clockql/LICENSE
 COPY --chmod=0755 clockql-entrypoint.sh /usr/local/bin/clockql-entrypoint.sh
 COPY sql/create.sql /docker-entrypoint-initdb.d/01-clockql.sql

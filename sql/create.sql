@@ -15,7 +15,7 @@
 	CALL clockql.pausePlus('0:10');
     
     -- Zobrazí dnešní měření.
-    SELECT * FROM clockql.log where dt = CURRENT_DATE() order by `start`;
+    SELECT * FROM clockql.time_entry where work_date = CURRENT_DATE() order by start_time;
     
     -- Report za poslední měsíc.
 	SELECT * FROM clockql.report_last_month;
@@ -27,85 +27,96 @@
 	SELECT * FROM clockql.sum_this_month;
     
     -- Ruční zadání osmihodinové práce začínající v sedm ráno.
-    insert into clockql.log (dt, `start`, total) values ('2017-05-02', '07:00', '08:00');
+    insert into clockql.time_entry (work_date, start_time, duration)
+    values ('2017-05-02', '07:00', '08:00');
     
     -- Ruční zadání jednodenní dovolené (vícedenní rozsah není možné zadávat).
-    insert into clockql.log (`type`, dt, `start`, total) values ('holiday', '2017-06-14', '08:00', '08:00');
+    insert into clockql.time_entry (entry_type, work_date, start_time, duration)
+    values ('holiday', '2017-06-14', '08:00', '08:00');
 
     -- Ruční zadání návštěvy lékaře.
-    insert into clockql.log (`type`, dt, `start`, `end`, note) values ('other', '2017-07-18', '13:38', '15:04', 'Návštěva lékaře');
+    insert into clockql.time_entry (entry_type, work_date, start_time, end_time, note)
+    values ('other', '2017-07-18', '13:38', '15:04', 'Návštěva lékaře');
     
      -- Příklad zadání volných dní (svátků).
-	insert ignore freeday (dt) values ('2017-07-05'),('2017-07-06'),('2017-09-28');
+	insert ignore into clockql.holiday (work_date) values ('2017-07-05'),('2017-07-06'),('2017-09-28');
 
-    -- Pokud je práce ve dni volna připadajícího na den po-pá, musí se upravit sumec.target na 0 (o svátcích aplikace nic neví, pokud nejsou v tabulce freeday).
+    -- Add holidays before recording work so the daily target is set to zero.
 */
 
 CREATE DATABASE IF NOT EXISTS `clockql`; -- DEFAULT CHARACTER SET utf8 COLLATE utf8_czech_ci;
 
 USE clockql;
 
-CREATE TABLE IF NOT EXISTS `sumec` ( -- součty za den
-	`dt` date not null,
-	`target` time not null default '08:00', -- NORMA 8h
+CREATE TABLE IF NOT EXISTS `daily_summary` ( -- součty za den
+	`work_date` date not null,
+	`target_time` time not null default '08:00', -- NORMA 8h
     `overtime` time, -- přesčas
-    `free` time, -- den volna
-	`total` time, -- celkem za den
-	PRIMARY KEY (`dt`),
-	KEY `total` (`total`),    
-	KEY `target` (`target`),    
+    `time_off` time, -- den volna
+	`duration` time, -- celkem za den
+	PRIMARY KEY (`work_date`),
+	KEY `duration` (`duration`),
+	KEY `target_time` (`target_time`),
 	KEY `overtime` (`overtime`),    
-	KEY `free` (`free`)
+	KEY `time_off` (`time_off`)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS `log` (
+CREATE TABLE IF NOT EXISTS `time_entry` (
 	`id` int(11) unsigned NOT NULL AUTO_INCREMENT,
-	`type` ENUM('job','holiday','other') NOT NULL DEFAULT 'job',
-	`dt` date not null,
-	`start` time not null,
-	`end` time,
-	`total` time,
+	`entry_type` ENUM('job','holiday','other') NOT NULL DEFAULT 'job',
+	`work_date` date not null,
+	`start_time` time not null,
+	`end_time` time,
+	`duration` time,
 	`note` varchar(255),
 	PRIMARY KEY (`id`),
-	KEY `dt` (`dt`),
-	KEY `type` (`type`),
-	KEY `total` (`total`),
-	FOREIGN KEY (`dt`) REFERENCES sumec (dt) ON DELETE CASCADE ON UPDATE CASCADE
+	KEY `work_date` (`work_date`),
+	KEY `entry_type` (`entry_type`),
+	KEY `duration` (`duration`),
+	FOREIGN KEY (`work_date`) REFERENCES daily_summary (work_date) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS `freeday` ( -- tabulka svátků – předpis pro nastavení sumec.target=0
-	`dt` date not null,
+CREATE TABLE IF NOT EXISTS `holiday` ( -- tabulka svátků – předpis pro nastavení daily_summary.target_time=0
+	`work_date` date not null,
 	`note` varchar(255),
-    PRIMARY KEY (`dt`)
+    PRIMARY KEY (`work_date`)
 ) ENGINE=InnoDB;
 
-insert ignore freeday (dt) values -- example of days off
+insert ignore holiday (work_date) values -- example of days off
 ('2017-07-05'),('2017-07-06'),('2017-09-28'),('2017-11-17'),('2017-12-25'),('2017-12-26');
 
 DROP view IF EXISTS `report_last_month`;
 create view report_last_month as
-select 
-WEEKDAY(log.dt) +1 `den v týdnu`, log.dt `datum`, log.`start` `začátek`, log.`end` `konec`, log.`total` `celkem`, 
-cast(time_to_sec(log.`total`) / (60 * 60) as decimal(10, 2)) `celkem hodin`,
-sumec.target `norma`, TIME_FORMAT(sumec.overtime, '%T') `přesčas`, sumec.free `den volna`, sumec.total as `celkem za den`, 
-log.`type` `druh`, ifnull(log.note, '') `poznámka`
-from log
-join sumec on sumec.dt = log.dt
-WHERE log.dt BETWEEN 
+select
+    WEEKDAY(time_entry.work_date) + 1 `den v týdnu`,
+    time_entry.work_date `datum`,
+    time_entry.start_time `začátek`,
+    time_entry.end_time `konec`,
+    time_entry.duration `celkem`,
+    cast(time_to_sec(time_entry.duration) / (60 * 60) as decimal(10, 2)) `celkem hodin`,
+    daily_summary.target_time `norma`,
+    TIME_FORMAT(daily_summary.overtime, '%T') `přesčas`,
+    daily_summary.time_off `den volna`,
+    daily_summary.duration as `celkem za den`,
+    time_entry.entry_type `druh`,
+    ifnull(time_entry.note, '') `poznámka`
+from time_entry
+join daily_summary on daily_summary.work_date = time_entry.work_date
+WHERE time_entry.work_date BETWEEN
 		ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(),INTERVAL 2 MONTH)), INTERVAL 1 DAY)
 		AND 
 		ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(),INTERVAL 1 MONTH)), INTERVAL 0 DAY)
-order by log.dt, log.`start`;
+order by time_entry.work_date, time_entry.start_time;
 
 DROP view IF EXISTS `sum_last_month`;
 create view sum_last_month as
 SELECT 
-SEC_TO_TIME(SUM(TIME_TO_SEC(target))) `norma`,
+SEC_TO_TIME(SUM(TIME_TO_SEC(target_time))) `norma`,
 TIME_FORMAT(SEC_TO_TIME(SUM(TIME_TO_SEC(overtime))), '%T') `přesčas`,
-SEC_TO_TIME(SUM(TIME_TO_SEC(free))) `den volna`,
-SEC_TO_TIME(SUM(TIME_TO_SEC(total))) `celkem za měsíc`
-FROM clockql.sumec
-WHERE dt BETWEEN 
+SEC_TO_TIME(SUM(TIME_TO_SEC(time_off))) `den volna`,
+SEC_TO_TIME(SUM(TIME_TO_SEC(duration))) `celkem za měsíc`
+FROM clockql.daily_summary
+WHERE work_date BETWEEN
 	ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(),INTERVAL 2 MONTH)), INTERVAL 1 DAY)
 	AND 
 	ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(),INTERVAL 1 MONTH)), INTERVAL 0 DAY);
@@ -113,12 +124,12 @@ WHERE dt BETWEEN
 DROP view IF EXISTS `sum_this_month`; -- tento měsíc do včerejšího dne
 create view sum_this_month as
 SELECT 
-SEC_TO_TIME(SUM(TIME_TO_SEC(target))) `norma`,
+SEC_TO_TIME(SUM(TIME_TO_SEC(target_time))) `norma`,
 SEC_TO_TIME(SUM(TIME_TO_SEC(overtime))) `přesčas`,
-SEC_TO_TIME(SUM(TIME_TO_SEC(free))) `den volna`,
-SEC_TO_TIME(SUM(TIME_TO_SEC(total))) `celkem za měsíc`
-FROM clockql.sumec
-WHERE dt BETWEEN 
+SEC_TO_TIME(SUM(TIME_TO_SEC(time_off))) `den volna`,
+SEC_TO_TIME(SUM(TIME_TO_SEC(duration))) `celkem za měsíc`
+FROM clockql.daily_summary
+WHERE work_date BETWEEN
 	ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(),INTERVAL 1 MONTH)), INTERVAL 1 DAY)
 	AND 
 	DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY); -- do včera    
@@ -128,44 +139,44 @@ delimiter |
 CREATE PROCEDURE calc_sumec(_dt date)
 BEGIN
 	
-	update sumec set 
-    total = (
-		select SEC_TO_TIME(sum(TIME_TO_SEC(total)))
-		from log where dt = _dt and total is not null
+	update daily_summary set
+    duration = (
+		select SEC_TO_TIME(sum(TIME_TO_SEC(duration)))
+		from time_entry where work_date = _dt and duration is not null
 	)
-	where dt = _dt;
+	where work_date = _dt;
     
-    update sumec set overtime = TIMEDIFF(total, target)
-    where dt = _dt and total is not null;
+    update daily_summary set overtime = TIMEDIFF(duration, target_time)
+    where work_date = _dt and duration is not null;
     
-    update sumec set free = if(target = 0, TIMEDIFF(total, target), 0) 
-    where dt = _dt and total is not null;
+    update daily_summary set time_off = if(target_time = 0, TIMEDIFF(duration, target_time), 0)
+    where work_date = _dt and duration is not null;
   
 END|
 delimiter ;
 
 DROP TRIGGER IF EXISTS log_before_insert;
 delimiter |
-CREATE TRIGGER log_before_insert BEFORE INSERT ON log
+CREATE TRIGGER log_before_insert BEFORE INSERT ON time_entry
 FOR EACH ROW
 BEGIN
 	
-    if (new.`dt` is null) then SET NEW.`dt` = current_date(); end if;
-    if (new.`start` is null) then SET NEW.`start` = current_time(); end if;
+    if (new.work_date is null) then SET NEW.work_date = current_date(); end if;
+    if (new.start_time is null) then SET NEW.start_time = current_time(); end if;
     
-    insert ignore into sumec(dt, target) values (new.dt, time_target(new.dt)); 
+    insert ignore into daily_summary(work_date, target_time) values (new.work_date, time_target(new.work_date));
     
     -- konec nemůže být menší než začátek, leda by to někdo stopnul druhý den ráno
-    if (new.`start` > new.`end`) then 
-		set new.`end` = '23:59';
+    if (new.start_time > new.end_time) then
+		set new.end_time = '23:59';
     end if;
     
-    if (new.`end` is null and new.total is not null) then 
-		set new.`end` = ADDTIME(new.`start`, new.total);
+    if (new.end_time is null and new.duration is not null) then
+		set new.end_time = ADDTIME(new.start_time, new.duration);
     end if;
     
-    if (new.`end` is not null) then 
-        set new.`total` = TIMEDIFF(new.`end`, new.`start`);
+    if (new.end_time is not null) then
+        set new.duration = TIMEDIFF(new.end_time, new.start_time);
     end if;    
     
 END|
@@ -173,64 +184,64 @@ delimiter ;
 
 DROP TRIGGER IF EXISTS log_after_insert;
 delimiter |
-CREATE TRIGGER log_after_insert AFTER INSERT ON log
+CREATE TRIGGER log_after_insert AFTER INSERT ON time_entry
 FOR EACH ROW
 BEGIN
-	call calc_sumec(new.dt);
+	call calc_sumec(new.work_date);
 END|
 delimiter ;
 
 DROP TRIGGER IF EXISTS log_before_update;
 delimiter |
-CREATE TRIGGER log_before_update BEFORE UPDATE ON log
+CREATE TRIGGER log_before_update BEFORE UPDATE ON time_entry
 FOR EACH ROW
 BEGIN
 
 	-- konec nemůže být menší než začátek, leda by to někdo stopnul druhý den ráno
-	if (new.`start` > new.`end`) then
-		set new.`end` = '23:59'; 
+	if (new.start_time > new.end_time) then
+		set new.end_time = '23:59';
     end if;
 
-	if (new.total != old.total or (new.total is not null and old.total is null)) then
-		set new.`end` = ADDTIME(new.`start`, new.total);
+	if (new.duration != old.duration or (new.duration is not null and old.duration is null)) then
+		set new.end_time = ADDTIME(new.start_time, new.duration);
     end if;
 
-	set new.`total` = TIMEDIFF(new.`end`, new.`start`);
+	set new.duration = TIMEDIFF(new.end_time, new.start_time);
     
 END|
 delimiter ;
 
 DROP TRIGGER IF EXISTS log_after_update;
 delimiter |
-CREATE TRIGGER log_after_update AFTER UPDATE ON log
+CREATE TRIGGER log_after_update AFTER UPDATE ON time_entry
 FOR EACH ROW
 BEGIN
-	if old.dt <> new.dt then
-		call calc_sumec(old.dt);
+	if old.work_date <> new.work_date then
+		call calc_sumec(old.work_date);
 	end if;
 
-	call calc_sumec(new.dt);
+	call calc_sumec(new.work_date);
 END|
 delimiter ;
 
 DROP TRIGGER IF EXISTS sumec_before_update;
 delimiter |
-CREATE TRIGGER sumec_before_update BEFORE UPDATE ON sumec
+CREATE TRIGGER sumec_before_update BEFORE UPDATE ON daily_summary
 FOR EACH ROW
 BEGIN
 
-	set new.overtime = TIMEDIFF(new.total, new.target);
-	set new.free = if(new.target = 0, TIMEDIFF(new.total, new.target), CAST(0 as time));
+	set new.overtime = TIMEDIFF(new.duration, new.target_time);
+	set new.time_off = if(new.target_time = 0, TIMEDIFF(new.duration, new.target_time), CAST(0 as time));
     
 END|
 delimiter ;
 
 DROP TRIGGER IF EXISTS log_after_delete;
 delimiter |
-CREATE TRIGGER log_after_delete AFTER DELETE ON log
+CREATE TRIGGER log_after_delete AFTER DELETE ON time_entry
 FOR EACH ROW
 BEGIN
-	call calc_sumec(old.dt);
+	call calc_sumec(old.work_date);
 END|
 delimiter ;
 
@@ -244,18 +255,18 @@ BEGIN
 	declare _open time;
 	declare _last_end time;
 	
-    set _id = (select id from log where `end` is null limit 1);
+    set _id = (select id from time_entry where end_time is null limit 1);
 	
     if (_id is null) then begin -- předchozí měření už skončilo
-		set _last_end = (select max(`end`) from log where dt = current_date());
-		insert into log (`start`) values ( if(_last_end > current_time(), _last_end, current_time()) );
+		set _last_end = (select max(end_time) from time_entry where work_date = current_date());
+		insert into time_entry (start_time) values ( if(_last_end > current_time(), _last_end, current_time()) );
         set _id = (select LAST_INSERT_ID());
     end; end if;
     
-    set _total = (select SEC_TO_TIME(sum(TIME_TO_SEC(total))) 
-    from log where dt = CURRENT_DATE() and total is not null);
+    set _total = (select SEC_TO_TIME(sum(TIME_TO_SEC(duration)))
+    from time_entry where work_date = CURRENT_DATE() and duration is not null);
     
-    set _open = (select TIMEDIFF(current_time(), `start`)  from log where `end` is null);
+    set _open = (select TIMEDIFF(current_time(), start_time)  from time_entry where end_time is null);
     
     set _total = ADDTIME( CAST(ifnull(_total, 0) AS time), CAST(ifnull(_open, 0) AS time) );
     
@@ -269,10 +280,10 @@ delimiter |
 CREATE PROCEDURE pause()
 BEGIN
 	
-    update log set `end` = current_time() where `end` is null;    
+    update time_entry set end_time = current_time() where end_time is null;
     
-    select total `celkem za den`, cast(time_to_sec(total) / (60 * 60) as decimal(10, 2)) `hodin`
-    from sumec where dt = CURRENT_DATE();
+    select duration `celkem za den`, cast(time_to_sec(duration) / (60 * 60) as decimal(10, 2)) `hodin`
+    from daily_summary where work_date = CURRENT_DATE();
   
 END|
 delimiter ;
@@ -282,10 +293,10 @@ delimiter |
 CREATE PROCEDURE pausePlus(_add time)
 BEGIN
 	
-    update log set `end` = ADDTIME(current_time(), _add) where `end` is null;    
+    update time_entry set end_time = ADDTIME(current_time(), _add) where end_time is null;
     
-    select total `celkem za den`, cast(time_to_sec(total) / (60 * 60) as decimal(10, 2)) `hodin`
-    from sumec where dt = CURRENT_DATE();
+    select duration `celkem za den`, cast(time_to_sec(duration) / (60 * 60) as decimal(10, 2)) `hodin`
+    from daily_summary where work_date = CURRENT_DATE();
   
 END|
 delimiter ;
@@ -298,7 +309,7 @@ READS SQL DATA
 BEGIN
 	declare result time;    
 	
-	if (select 1=1 from freeday where dt = _dt limit 1) then
+	if (select 1=1 from holiday where work_date = _dt limit 1) then
 		set result = '00:00'; -- svátek
 	else -- sobota a neděle je automaticky norma 0, jinak 8h
 		set result = if (WEEKDAY(_dt) +1 > 5, '00:00','08:00');

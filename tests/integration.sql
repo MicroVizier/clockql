@@ -23,56 +23,65 @@ CALL run();
 SET timestamp = UNIX_TIMESTAMP('2024-01-08 09:15:00');
 CALL run();
 CALL check_result('Repeated run keeps the original timer',
-    (SELECT COUNT(*) = 1 AND MIN(dt) = '2024-01-08' AND MIN(`start`) = '09:00:00' AND COUNT(`end`) = 0 FROM log));
+    (SELECT COUNT(*) = 1 AND MIN(work_date) = '2024-01-08'
+        AND MIN(start_time) = '09:00:00' AND COUNT(end_time) = 0 FROM time_entry));
 
 SET timestamp = UNIX_TIMESTAMP('2024-01-08 10:00:00');
 CALL pause();
 CALL check_result('Pause closes the timer after one hour',
-    (SELECT `end` = '10:00:00' AND total = '01:00:00' FROM log WHERE dt = '2024-01-08'));
+    (SELECT end_time = '10:00:00' AND duration = '01:00:00' FROM time_entry WHERE work_date = '2024-01-08'));
 
 -- A second session should add to the first, including the manual extension.
 CALL run();
 SET timestamp = UNIX_TIMESTAMP('2024-01-08 10:20:00');
 CALL pausePlus('00:10:00');
 CALL check_result('PausePlus adds ten minutes to the second session',
-    (SELECT total = '01:30:00' FROM sumec WHERE dt = '2024-01-08'));
+    (SELECT duration = '01:30:00' FROM daily_summary WHERE work_date = '2024-01-08'));
 
 -- Exercise both manual input formats and the month boundary across New Year.
-INSERT INTO log (dt, `start`, total) VALUES ('2023-12-28', '08:00', '08:00');
-INSERT INTO log (dt, `start`, `end`) VALUES ('2023-12-29', '07:00', '17:00');
+INSERT INTO time_entry (work_date, start_time, duration) VALUES ('2023-12-28', '08:00', '08:00');
+INSERT INTO time_entry (work_date, start_time, end_time) VALUES ('2023-12-29', '07:00', '17:00');
 CALL check_result('Eight hours meet the weekday target',
-    (SELECT target = '08:00:00' AND overtime = '00:00:00' FROM sumec WHERE dt = '2023-12-28'));
+    (SELECT target_time = '08:00:00' AND overtime = '00:00:00' FROM daily_summary WHERE work_date = '2023-12-28'));
 CALL check_result('Ten hours produce two hours of overtime',
-    (SELECT total = '10:00:00' AND overtime = '02:00:00' FROM sumec WHERE dt = '2023-12-29'));
+    (SELECT duration = '10:00:00' AND overtime = '02:00:00' FROM daily_summary WHERE work_date = '2023-12-29'));
 CALL check_result('December summary excludes January sessions',
     (SELECT `celkem za měsíc` = '18:00:00' AND `přesčas` = '02:00:00' FROM sum_last_month));
 
+-- Check that the report joins a manual entry to its own daily summary and preserves the entry type.
+INSERT INTO time_entry (entry_type, work_date, start_time, duration)
+VALUES ('other', '2023-12-27', '10:00', '01:30');
+CALL check_result('December report shows the manual entry and its daily total',
+    (SELECT `druh` = 'other' AND `konec` = '11:30:00' AND `celkem za den` = '01:30:00'
+     FROM report_last_month WHERE `datum` = '2023-12-27'));
+
 -- A weekday holiday and a Saturday should both count all work as time off in lieu.
-INSERT INTO freeday (dt) VALUES ('2024-01-05');
-INSERT INTO log (dt, `start`, total) VALUES ('2024-01-05', '09:00', '02:00'), ('2024-01-06', '09:00', '03:00');
+INSERT INTO holiday (work_date) VALUES ('2024-01-05');
+INSERT INTO time_entry (work_date, start_time, duration) VALUES
+    ('2024-01-05', '09:00', '02:00'), ('2024-01-06', '09:00', '03:00');
 CALL check_result('Holiday work has zero target and earns time off',
-    (SELECT target = '00:00:00' AND free = '02:00:00' FROM sumec WHERE dt = '2024-01-05'));
+    (SELECT target_time = '00:00:00' AND time_off = '02:00:00' FROM daily_summary WHERE work_date = '2024-01-05'));
 CALL check_result('Weekend work has zero target and earns time off',
-    (SELECT target = '00:00:00' AND free = '03:00:00' FROM sumec WHERE dt = '2024-01-06'));
+    (SELECT target_time = '00:00:00' AND time_off = '03:00:00' FROM daily_summary WHERE work_date = '2024-01-06'));
 CALL check_result('Current month summary excludes today',
     (SELECT `celkem za měsíc` = '05:00:00' FROM sum_this_month));
 
 -- Keep another session on each date to isolate recalculation from empty-day semantics.
-INSERT INTO log (dt, `start`, total) VALUES
+INSERT INTO time_entry (work_date, start_time, duration) VALUES
     ('2024-01-09', '08:00', '04:00'), ('2024-01-09', '13:00', '02:00'), ('2024-01-10', '08:00', '03:00');
-UPDATE log SET dt = '2024-01-10' WHERE dt = '2024-01-09' AND `start` = '13:00:00';
+UPDATE time_entry SET work_date = '2024-01-10' WHERE work_date = '2024-01-09' AND start_time = '13:00:00';
 CALL check_result('Moving a session credits the destination day',
-    (SELECT total = '05:00:00' FROM sumec WHERE dt = '2024-01-10'));
+    (SELECT duration = '05:00:00' FROM daily_summary WHERE work_date = '2024-01-10'));
 CALL check_result('Moving a session removes its hours from the original day',
-    (SELECT total = '04:00:00' FROM sumec WHERE dt = '2024-01-09'));
+    (SELECT duration = '04:00:00' FROM daily_summary WHERE work_date = '2024-01-09'));
 
 -- Use a separate day so deletion is independent of the move. Check that the delete actually matched a row.
-INSERT INTO log (dt, `start`, total) VALUES
+INSERT INTO time_entry (work_date, start_time, duration) VALUES
     ('2024-01-11', '08:00', '03:00'), ('2024-01-11', '13:00', '02:00');
-DELETE FROM log WHERE dt = '2024-01-11' AND `start` = '13:00:00';
+DELETE FROM time_entry WHERE work_date = '2024-01-11' AND start_time = '13:00:00';
 SET @deleted_rows = ROW_COUNT();
 CALL check_result('Deletion removes exactly one session', @deleted_rows = 1);
 CALL check_result('Deleting a session preserves only the remaining hours',
-    (SELECT total = '03:00:00' FROM sumec WHERE dt = '2024-01-11'));
+    (SELECT duration = '03:00:00' FROM daily_summary WHERE work_date = '2024-01-11'));
 
 CALL finish_tests();

@@ -80,7 +80,9 @@ mysql -u root -p < sql/create.sql
 ```CALL clockql.pausePlus('0:10');```
 
 ### Today report.
-```SELECT * FROM clockql.log where dt = CURRENT_DATE() order by `start`;```
+```sql
+SELECT * FROM clockql.time_entry where work_date = CURRENT_DATE() order by start_time;
+```
 
 ### Last month track.
 ```SELECT * FROM clockql.report_last_month;```
@@ -92,19 +94,27 @@ mysql -u root -p < sql/create.sql
 ```SELECT * FROM clockql.sum_this_month;```
 
 ### Example of manually entering 8 hours job that started at 7 o'clock.
-```insert into clockql.log (dt, `start`, total) values ('2017-05-02', '07:00', '08:00');```
+```sql
+insert into clockql.time_entry (work_date, start_time, duration)
+values ('2017-05-02', '07:00', '08:00');
+```
     
 ### Example of manually entering of one day leave (multi-day range cannot be entered).
-```insert into clockql.log (`type`, dt, `start`, total) values ('holiday', '2017-06-14', '08:00', '08:00');```
+```sql
+insert into clockql.time_entry (entry_type, work_date, start_time, duration)
+values ('holiday', '2017-06-14', '08:00', '08:00');
+```
 
 ### A visit to a doctor.
 ```sql
-insert into clockql.log (`type`, dt, `start`, `end`, note)
+insert into clockql.time_entry (entry_type, work_date, start_time, end_time, note)
 values ('other', '2017-07-18', '13:38', '15:04', 'Doctor visit');
 ```
     
 ### How to insert day off (national holiday).
-```insert ignore freeday (dt) values ('2017-07-05'),('2017-07-06'),('2017-09-28');```
+```sql
+insert ignore into clockql.holiday (work_date) values ('2017-07-05'),('2017-07-06'),('2017-09-28');
+```
 
 ## License
 

@@ -36,7 +36,7 @@ Log work, leave, or appointments with a start time and either a duration or an e
 Set a [weekday target](#weekday-target) and see how far above or below it you are.
 
 🔄 **Automatic recalculation**<br>
-Move an entry to another date and ClockQL updates both days’ totals automatically.
+Moving an entry recalculates both days’ totals. The destination date must already exist in `daily_summary`.
 
 📊 **[Monthly reports](#reports)**<br>
 Check this month’s totals through yesterday or review last month’s totals and individual entries.
@@ -53,7 +53,8 @@ cp .env.example .env
 
 Set different, non-empty passwords for `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` in `.env`.
 Git ignores this file. Change `MYSQL_PORT` if port 3308 is already in use.
-Set `CLOCKQL_TZ` to your [time zone](#time-zone) before starting MySQL. The default is `UTC`.
+Check the [time zone](#time-zone) and [weekday target](#weekday-target) before starting MySQL.
+The template uses `Europe/Prague` and an eight-hour workday.
 
 ```sh
 docker compose up --build -d --wait
@@ -75,6 +76,8 @@ Exit the MySQL client with `exit`. Run `docker compose down` to stop the service
 Run `docker compose up -d --wait` to start it again.
 
 MySQL initializes accounts and runs [sql/create.sql](sql/create.sql) only when the data volume is empty.
+Once the schema is ready, [sql/init-settings.sh](sql/init-settings.sh) validates `CLOCKQL_WEEKDAY_TARGET`
+and applies it in a separate transaction. Standalone MySQL installations use the SQL defaults.
 Rebuild the image after editing the SQL script. Neither rebuilding the image nor changing passwords
 in `.env` updates an existing database.
 
@@ -114,11 +117,25 @@ mysql -u root -p < sql/create.sql
 
 ## Configuration
 
+Set these variables in `.env` or in the shell that runs Docker Compose. The defaults below apply when
+a value is missing or empty. The [example file](.env.example) sets the time zone to `Europe/Prague`.
+
+| Variable                 | Purpose                  | Default    | Required | Takes effect on         |
+| ------------------------ | ------------------------ | ---------- | -------- | ----------------------- |
+| `CLOCKQL_TZ`             | Container time zone      | `UTC`      | No       | Container creation      |
+| `CLOCKQL_WEEKDAY_TARGET` | Workday duration         | `08:00:00` | No       | Database initialization |
+| `MYSQL_PORT`             | Host port on `127.0.0.1` | `3308`     | No       | Container creation      |
+| `MYSQL_PASSWORD`         | Password for `clockql`   | None       | Yes      | Database initialization |
+| `MYSQL_ROOT_PASSWORD`    | Password for `root`      | None       | Yes      | Database initialization |
+
+After changing the port or time zone, run `docker compose up -d --wait` to recreate the container.
+Compose requires both passwords even when reusing an existing volume. To change a password or the
+[weekday target](#weekday-target) in an existing database, update it directly in MySQL.
+
 ### Time zone
 
 ClockQL uses the MySQL session clock for timers and report dates. Keep all clients in the same time zone.
-With Docker Compose, set an IANA time zone in `.env`. To keep the previous Prague default, add this line
-before restarting the container.
+With Docker Compose, set an IANA time zone in `.env`. Compose uses `UTC` if the value is missing or empty.
 
 ```dotenv
 CLOCKQL_TZ=Europe/Prague
@@ -130,7 +147,18 @@ client session directly. Check the local time with `SELECT CURRENT_TIMESTAMP(), 
 
 ### Weekday target
 
-The default is eight hours per weekday. To use a seven-and-a-half-hour day, run this once from any MySQL client.
+The default is eight hours per weekday. For a seven-and-a-half-hour day, set this in `.env` before
+starting Docker Compose for the first time.
+
+```dotenv
+CLOCKQL_WEEKDAY_TARGET=07:30:00
+```
+
+Use `HH:MM:SS` from `00:00:01` to `23:59:59`. An empty or missing value uses the eight-hour default.
+The image applies this setting only when initializing an empty data volume. Restarting or rebuilding
+the container preserves the value stored in MySQL.
+
+For an existing database or a standalone MySQL installation, run this from any MySQL client.
 
 ```sql
 UPDATE clockql.settings SET weekday_target = '07:30:00' WHERE id = 1;
@@ -207,7 +235,7 @@ VALUES ('other', '2024-01-11', '13:30', '14:15', 'Medical appointment');
 ### Work targets and public holidays
 
 Weekdays use the [configured target](#weekday-target). Weekends and dates in the `holiday` table have a zero target.
-The installation script includes six example dates from 2017. Add your own public holidays
+A fresh installation leaves the `holiday` table empty. Add your own public holidays
 **before the first entry for each date**. Adding a holiday later leaves the stored daily target unchanged.
 
 ```sql
@@ -258,7 +286,9 @@ With Docker running and the Compose plugin installed, run this command from the 
 ```
 
 The [test runner](tests/run.sh) builds the ClockQL image and starts a temporary MySQL 8.4 container
-with in-memory storage. The [integration tests](tests/integration.sql) cover timers, overtime, public holidays,
+with in-memory storage. It runs SQL checks as the `clockql` user with the same database grants as the
+main Compose service. It checks default and custom weekday targets and rejection of invalid settings.
+The [integration tests](tests/integration.sql) cover timers, overtime, public holidays,
 monthly reports, and recalculation after moving or deleting entries.
 
 The tests use no host ports or existing database volumes and require no `.env` file.

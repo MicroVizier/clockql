@@ -6,7 +6,12 @@ services:
     network_mode: none
     environment:
       TZ: ${CLOCKQL_TZ:-UTC}
-      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      CLOCKQL_WEEKDAY_TARGET: ${CLOCKQL_WEEKDAY_TARGET:-}
+      MYSQL_DATABASE: clockql
+      MYSQL_USER: clockql
+      # Disposable credentials for this network-isolated test instance only.
+      MYSQL_PASSWORD: clockql-test-only
+      MYSQL_ROOT_PASSWORD: root-test-only
       MYSQL_ROOT_HOST: localhost
     tmpfs:
       - /var/lib/mysql

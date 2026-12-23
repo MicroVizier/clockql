@@ -8,6 +8,8 @@ services:
     pull_policy: never
     environment:
       TZ: ${CLOCKQL_TZ:-UTC}
+      # An empty override preserves the default defined in sql/create.sql.
+      CLOCKQL_WEEKDAY_TARGET: ${CLOCKQL_WEEKDAY_TARGET:-}
       MYSQL_DATABASE: clockql
       MYSQL_USER: clockql
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}

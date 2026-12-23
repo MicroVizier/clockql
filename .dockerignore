@@ -3,3 +3,4 @@
 !sql/
 sql/*
 !sql/create.sql
+!sql/init-settings.sh

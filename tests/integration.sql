@@ -27,6 +27,18 @@ BEGIN
     CALL check_result('A future clock-out blocks an early restart', rejected);
 END|
 
+-- Bypass clock_in's initial check to reproduce a competing insert, even across dates.
+CREATE PROCEDURE check_single_active_timer()
+BEGIN
+    DECLARE rejected BOOLEAN DEFAULT FALSE;
+    BEGIN
+        DECLARE CONTINUE HANDLER FOR 1062 SET rejected = TRUE;
+        INSERT INTO time_entry (work_date, start_time) VALUES ('2024-01-09', '08:00:00');
+    END;
+    CALL check_result('A second open entry on another date violates the unique index',
+        rejected AND (SELECT COUNT(*) = 1 FROM time_entry WHERE end_time IS NULL));
+END|
+
 -- A missing setting must not silently revert a custom workday to eight hours.
 CREATE PROCEDURE check_missing_target()
 BEGIN
@@ -42,6 +54,7 @@ DELIMITER ;
 -- Freeze the session clock on a Monday so the timer never depends on wall time or weekends.
 SET timestamp = UNIX_TIMESTAMP('2024-01-08 09:00:00');
 CALL clock_in();
+CALL check_single_active_timer();
 SET timestamp = UNIX_TIMESTAMP('2024-01-08 09:15:00');
 CALL clock_in();
 CALL check_result('Repeated clock_in keeps the original timer',

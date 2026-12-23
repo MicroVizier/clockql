@@ -188,6 +188,9 @@ It does not repair previously recorded incorrect times. Review those entries sep
 Call `clock_in()` to start a timer. Calling it again while the timer is running returns today's total,
 including the open entry, without starting another timer.
 
+Only one timer can run across all dates and clients. If two clients try to insert an open entry
+at the same time, one may receive a duplicate-key error for `single_active_timer`.
+
 ```sql
 CALL clockql.clock_in();
 ```

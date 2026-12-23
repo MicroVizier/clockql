@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS `time_entry` (
     `duration` TIME,
     `note` VARCHAR(255),
     PRIMARY KEY (`id`),
+    -- All open entries compete for the same key. Completed entries may share NULL.
+    UNIQUE KEY single_active_timer ((IF(end_time IS NULL, 1, NULL))),
     KEY `work_date` (`work_date`),
     KEY `entry_type` (`entry_type`),
     KEY `duration` (`duration`),

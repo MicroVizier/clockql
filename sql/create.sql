@@ -114,6 +114,7 @@ WHERE time_entry.work_date BETWEEN
     AND ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH)), INTERVAL 0 DAY)
 ORDER BY time_entry.work_date, time_entry.start_time;
 
+-- Keep historical targets on empty dates, but count only dates with completed entries.
 DROP VIEW IF EXISTS `previous_month_summary`;
 CREATE VIEW previous_month_summary AS
 SELECT
@@ -122,7 +123,7 @@ SELECT
     SEC_TO_TIME(SUM(TIME_TO_SEC(time_off))) AS time_off,
     SEC_TO_TIME(SUM(TIME_TO_SEC(duration))) AS monthly_duration
 FROM clockql.daily_summary
-WHERE work_date BETWEEN
+WHERE duration IS NOT NULL AND work_date BETWEEN
     ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(), INTERVAL 2 MONTH)), INTERVAL 1 DAY)
     AND ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH)), INTERVAL 0 DAY);
 
@@ -135,7 +136,7 @@ SELECT
     SEC_TO_TIME(SUM(TIME_TO_SEC(time_off))) AS time_off,
     SEC_TO_TIME(SUM(TIME_TO_SEC(duration))) AS monthly_duration
 FROM clockql.daily_summary
-WHERE work_date BETWEEN
+WHERE duration IS NOT NULL AND work_date BETWEEN
     ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH)), INTERVAL 1 DAY)
     AND DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY);
 
@@ -282,10 +283,14 @@ BEGIN
                 WHERE work_date = CURRENT_DATE()
             );
 
-            INSERT INTO time_entry (work_date, start_time)
-            VALUES (CURRENT_DATE(), IF(_last_end > CURRENT_TIME(), _last_end, CURRENT_TIME()));
+            -- A future start would look like an overnight shift if closed immediately.
+            IF _last_end > CURRENT_TIME() THEN
+                SIGNAL SQLSTATE '45000'
+                    SET MESSAGE_TEXT = 'Cannot clock in before the previous entry ends';
+            END IF;
 
-            SET _id = (SELECT LAST_INSERT_ID());
+            INSERT INTO time_entry (work_date, start_time)
+            VALUES (CURRENT_DATE(), CURRENT_TIME());
         END;
     END IF;
 
@@ -350,6 +355,8 @@ CREATE FUNCTION `get_target_time`(_dt DATE)
 RETURNS TIME
 READS SQL DATA
 BEGIN
+    DECLARE _target TIME;
+
     IF WEEKDAY(_dt) >= 5 OR EXISTS (
         SELECT 1 = 1
         FROM holiday
@@ -358,6 +365,10 @@ BEGIN
         RETURN '00:00:00';
     END IF;
 
-    RETURN COALESCE((SELECT weekday_target FROM settings WHERE id = 1), '08:00:00');
+    SET _target = (SELECT weekday_target FROM settings WHERE id = 1);
+    IF _target IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Missing weekday target in clockql.settings (id = 1)';
+    END IF;
+    RETURN _target;
 END|
 DELIMITER ;

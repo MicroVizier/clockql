@@ -75,11 +75,13 @@ The [Compose configuration](compose.yaml) uses MySQL 8.4 and `utf8mb4`.
 Exit the MySQL client with `exit`. Run `docker compose down` to stop the service and keep the data.
 Run `docker compose up -d --wait` to start it again.
 
-MySQL initializes accounts and runs [sql/create.sql](sql/create.sql) only when the data volume is empty.
-Once the schema is ready, [sql/init-settings.sh](sql/init-settings.sh) validates `CLOCKQL_WEEKDAY_TARGET`
-and applies it in a separate transaction. Standalone MySQL installations use the SQL defaults.
-Rebuild the image after editing the SQL script. Neither rebuilding the image nor changing passwords
-in `.env` updates an existing database.
+On an empty volume, [clockql-entrypoint.sh](clockql-entrypoint.sh) checks `CLOCKQL_WEEKDAY_TARGET` before
+MySQL initializes its data directory. If validation fails, correct the value in `.env` and retry
+`docker compose up -d --wait` with the same volume.
+
+MySQL then initializes accounts and runs [sql/create.sql](sql/create.sql). Once the schema is ready,
+[sql/init-settings.sh](sql/init-settings.sh) applies the weekday target in a separate transaction.
+Rebuilding the image or changing passwords in `.env` leaves an existing database unchanged.
 
 If startup fails, inspect `docker compose logs mysql`. A failed import may leave a partially initialized database.
 **Only for disposable data**, run `docker compose down --volumes` to delete the project's database volume
@@ -168,10 +170,16 @@ Use a duration greater than zero and less than 24 hours. All clients share this 
 Each date keeps the target assigned when its first entry was recorded, even if you add more entries later.
 Weekends and registered public holidays always return a zero target from `get_target_time()`.
 
-For an existing installation without `clockql.settings`, back up the database and pause writes first.
-Run the `CREATE TABLE IF NOT EXISTS settings` and `INSERT IGNORE INTO settings` statements from
-[sql/create.sql](sql/create.sql) in the `clockql` database, then run the entire `get_target_time` block
-from `DROP FUNCTION` through the final `DELIMITER ;` in the MySQL command-line client.
+If the settings row is missing, weekday lookups raise an error. Restore the row with your intended
+target or run the `INSERT IGNORE INTO settings` statement from [sql/create.sql](sql/create.sql) for the default.
+
+### Update an existing ClockQL database
+
+Back up the database and pause writes. For an existing installation with the same table layout,
+run [sql/create.sql](sql/create.sql) again using the MySQL client with administrative privileges.
+It preserves entries and existing settings, creates missing tables, and replaces the views, triggers,
+procedures, and functions. This applies the timer and monthly report fixes to existing installations.
+It does not repair previously recorded incorrect times. Review those entries separately.
 
 ## Usage
 
@@ -192,6 +200,8 @@ CALL clockql.clock_out();
 
 To finish ten minutes from now, use `clock_out_in()` instead.
 It closes the entry immediately and includes the extra time in the total.
+If today's latest entry ends in the future, `clock_in()` raises an error and leaves all entries unchanged.
+You can start another timer at the recorded end time or later.
 
 ```sql
 CALL clockql.clock_out_in('00:10:00');
@@ -248,6 +258,8 @@ SELECT clockql.get_target_time('2024-01-01');
 Overtime is the difference between recorded time and the daily target. It can be negative.
 On a zero-target day, recorded time appears in both `overtime` and `time_off`.
 Days without entries do not automatically count as missed hours.
+Deleting or moving the last entry leaves the daily target available if you reuse that date.
+Monthly totals include only dates with at least one completed entry.
 
 ### Reports
 
@@ -259,7 +271,7 @@ WHERE work_date = CURRENT_DATE()
 ORDER BY start_time;
 
 -- Completed time by day
-SELECT * FROM clockql.daily_summary ORDER BY work_date DESC;
+SELECT * FROM clockql.daily_summary WHERE duration IS NOT NULL ORDER BY work_date DESC;
 
 -- Individual entries and totals for the previous calendar month
 SELECT * FROM clockql.previous_month_report;
@@ -286,13 +298,15 @@ With Docker running and the Compose plugin installed, run this command from the 
 ```
 
 The [test runner](tests/run.sh) builds the ClockQL image and starts a temporary MySQL 8.4 container
-with in-memory storage. It runs SQL checks as the `clockql` user with the same database grants as the
-main Compose service. It checks default and custom weekday targets and rejection of invalid settings.
+with a dedicated test volume. It runs SQL checks as the `clockql` user with the same database grants as the
+main Compose service. It checks default and custom targets, retries invalid settings on the same volume,
+and verifies that replacing the container preserves a target edited in MySQL.
 The [integration tests](tests/integration.sql) cover timers, overtime, public holidays,
 monthly reports, and recalculation after moving or deleting entries.
 
 The tests use no host ports or existing database volumes and require no `.env` file.
-The script prints the results, removes the container on exit and returns a nonzero status on failure.
+The script prints the results, removes the test container, volume and image on exit, and returns
+a nonzero status on failure.
 
 ## License
 

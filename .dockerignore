@@ -1,5 +1,6 @@
 *
 !LICENSE
+!clockql-entrypoint.sh
 !sql/
 sql/*
 !sql/create.sql

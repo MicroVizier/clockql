@@ -13,11 +13,15 @@ services:
       MYSQL_PASSWORD: clockql-test-only
       MYSQL_ROOT_PASSWORD: root-test-only
       MYSQL_ROOT_HOST: localhost
-    tmpfs:
-      - /var/lib/mysql
+    # Keep data across container replacements so a failed first start can be retried.
+    volumes:
+      - test-data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
       interval: 5s
       timeout: 5s
       retries: 12
       start_period: 30s
+
+volumes:
+  test-data:

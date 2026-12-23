@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-# The MySQL Docker entrypoint sources this file after schema creation and provides docker_process_sql.
+# Run directly for validation before MySQL initialization. The MySQL entrypoint later sources
+# this file with docker_process_sql available, after creating the schema.
 (
     validate_weekday_target() {
         local target=$1
@@ -25,5 +26,7 @@ SQL
 
     # Validate every override before passing any values to SQL.
     validate_weekday_target "${CLOCKQL_WEEKDAY_TARGET:-}" || exit 1
-    apply_settings
+    if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+        apply_settings
+    fi
 )

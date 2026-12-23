@@ -49,14 +49,20 @@ CALL check_result('Eight hours meet the weekday target',
 CALL check_result('Ten hours produce two hours of overtime',
     (SELECT duration = '10:00:00' AND overtime = '02:00:00' FROM daily_summary WHERE work_date = '2023-12-29'));
 CALL check_result('December summary excludes January sessions',
-    (SELECT `celkem za měsíc` = '18:00:00' AND `přesčas` = '02:00:00' FROM previous_month_summary));
+    (SELECT monthly_duration = '18:00:00' AND overtime = '02:00:00'
+        AND target_time = '16:00:00' AND time_off = '00:00:00' FROM previous_month_summary));
 
 -- Check that the report joins a manual entry to its own daily summary and preserves the entry type.
 INSERT INTO time_entry (entry_type, work_date, start_time, duration)
 VALUES ('other', '2023-12-27', '10:00', '01:30');
 CALL check_result('December report shows the manual entry and its daily total',
-    (SELECT `druh` = 'other' AND `konec` = '11:30:00' AND `celkem za den` = '01:30:00'
-     FROM previous_month_report WHERE `datum` = '2023-12-27'));
+    (SELECT entry_type = 'other' AND end_time = '11:30:00' AND daily_duration = '01:30:00'
+     FROM previous_month_report WHERE work_date = '2023-12-27'));
+
+-- Wednesday is day three in the Monday-based report. A 90-minute entry represents 1.50 decimal hours.
+CALL check_result('Report uses Monday-based weekdays and decimal hours',
+    (SELECT weekday_number = 3 AND duration = '01:30:00' AND duration_hours = 1.50
+     FROM previous_month_report WHERE work_date = '2023-12-27'));
 
 -- A weekday holiday and a Saturday should both count all work as time off in lieu.
 INSERT INTO holiday (work_date) VALUES ('2024-01-05');
@@ -67,7 +73,7 @@ CALL check_result('Holiday work has zero target and earns time off',
 CALL check_result('Weekend work has zero target and earns time off',
     (SELECT target_time = '00:00:00' AND time_off = '03:00:00' FROM daily_summary WHERE work_date = '2024-01-06'));
 CALL check_result('Current month summary excludes today',
-    (SELECT `celkem za měsíc` = '05:00:00' FROM current_month_summary));
+    (SELECT monthly_duration = '05:00:00' FROM current_month_summary));
 
 -- Keep another session on each date to isolate recalculation from empty-day semantics.
 INSERT INTO time_entry (work_date, start_time, duration) VALUES

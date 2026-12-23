@@ -1,5 +1,9 @@
 # ClockQL
 
+[![CI][ci-badge]][ci-workflow]
+[![MySQL 8.4][mysql-badge]][mysql-manual]
+[![MIT License][license-badge]](LICENSE)
+
 Track working hours and calculate overtime directly in MySQL. ClockQL uses stored procedures to run a timer,
 triggers to update daily totals, and views to report monthly hours. All of it lives in [one SQL script](sql/create.sql).
 
@@ -13,7 +17,7 @@ ClockQL is designed for one person per database. All clients share the same time
 Use any MySQL client to [track time](#track-working-time), [enter hours manually](#record-time-manually),
 or [run reports](#reports).
 
-## Run locally with Docker Compose
+## Installation with Docker Compose
 
 Install Docker with the Compose plugin. From the repository root, copy the [configuration template](.env.example)
 once, unless you already have a local `.env` file.
@@ -51,7 +55,10 @@ If startup fails, inspect `docker compose logs mysql`. A failed import may leave
 **Only for disposable data**, run `docker compose down --volumes` to delete the project's database volume
 before retrying a fresh installation.
 
-## Install on an existing MySQL server
+## Installation on an existing MySQL server
+
+Use the installation script for a fresh setup. It creates the `clockql` database if it does not exist
+and does not perform schema migrations.
 
 Use the MySQL command-line client and an account that can create a database, tables, views, triggers,
 stored procedures, and functions. From the repository root, run the following command.
@@ -59,9 +66,6 @@ stored procedures, and functions. From the repository root, run the following co
 ```sh
 mysql -u root -p < sql/create.sql
 ```
-
-The script creates the `clockql` database. Start with a fresh installation.
-It does not migrate data from `overtime` or remove triggers from earlier versions of ClockQL.
 
 ## Usage
 
@@ -74,17 +78,19 @@ including the open entry, without starting another timer.
 CALL clockql.clock_in();
 ```
 
-To finish, choose one of the following calls.
+To finish now, call `clock_out()`.
 
 ```sql
--- Finish now
 CALL clockql.clock_out();
+```
 
--- Alternatively, record an end time ten minutes from now
+To finish ten minutes from now, use `clock_out_in()` instead.
+It closes the entry immediately and includes the extra time in the total.
+
+```sql
 CALL clockql.clock_out_in('00:10:00');
 ```
 
-`clock_out_in()` closes the entry immediately and includes the extra time in the total.
 The timer procedures return today's total as both `daily_duration` and decimal `daily_hours`.
 For example, 90 minutes appears as `01:30:00` and `1.50`.
 
@@ -164,6 +170,9 @@ All three views return `overtime` as a MySQL `TIME` value, preserving the sign a
 
 ## Run integration tests
 
+[GitHub Actions][ci-workflow] runs the same integration tests on every push to `main`
+and every pull request targeting `main`.
+
 With Docker running and the Compose plugin installed, run this command from the repository root.
 
 ```sh
@@ -180,3 +189,9 @@ The script prints the results, removes the container on exit and returns a nonze
 ## License
 
 ClockQL is licensed under the [MIT License](LICENSE).
+
+[ci-badge]: https://github.com/MicroVizier/clockql/actions/workflows/ci.yml/badge.svg
+[ci-workflow]: https://github.com/MicroVizier/clockql/actions/workflows/ci.yml
+[mysql-badge]: https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white
+[mysql-manual]: https://dev.mysql.com/doc/refman/8.4/en/
+[license-badge]: https://img.shields.io/github/license/MicroVizier/clockql

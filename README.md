@@ -43,8 +43,9 @@ Check this month’s totals through yesterday or review last month’s totals an
 
 ## Installation with Docker Compose
 
-Install Docker with the Compose plugin. From the repository root, copy the [configuration template](.env.example)
-once, unless you already have a local `.env` file.
+Install Docker with the Compose plugin. The [Dockerfile](Dockerfile) packages the ClockQL installation
+script in a MySQL 8.4 image. From the repository root, copy the [configuration template](.env.example)
+unless you already have a local `.env` file.
 
 ```sh
 cp .env.example .env
@@ -55,7 +56,7 @@ Git ignores this file. Change `MYSQL_PORT` if port 3308 is already in use.
 Set `CLOCKQL_TZ` to your [time zone](#time-zone) before starting MySQL. The default is `UTC`.
 
 ```sh
-docker compose up -d --wait
+docker compose up --build -d --wait
 docker compose exec mysql mysql -u clockql -p clockql
 ```
 
@@ -74,11 +75,30 @@ Exit the MySQL client with `exit`. Run `docker compose down` to stop the service
 Run `docker compose up -d --wait` to start it again.
 
 MySQL initializes accounts and runs [sql/create.sql](sql/create.sql) only when the data volume is empty.
-Editing passwords in `.env` or changing the SQL script has no effect on an existing database.
+Rebuild the image after editing the SQL script. Neither rebuilding the image nor changing passwords
+in `.env` updates an existing database.
 
 If startup fails, inspect `docker compose logs mysql`. A failed import may leave a partially initialized database.
 **Only for disposable data**, run `docker compose down --volumes` to delete the project's database volume
 before retrying a fresh installation.
+
+### Transfer the image without a registry
+
+After building the image, export it for another host with the same CPU architecture.
+
+```sh
+docker image save clockql:local | gzip > clockql.tar.gz
+```
+
+Transfer `clockql.tar.gz`, `compose.yaml`, and `.env.example` to the destination.
+Load the image there and configure a local `.env` as described above.
+
+```sh
+docker image load -i clockql.tar.gz
+docker compose up --no-build -d --wait
+```
+
+The archive contains the installation script. Database data stays in the source host's Docker volume.
 
 ## Installation on an existing MySQL server
 
@@ -237,7 +257,7 @@ With Docker running and the Compose plugin installed, run this command from the 
 ./tests/run.sh
 ```
 
-The [test runner](tests/run.sh) loads the installation script into a temporary MySQL 8.4 container
+The [test runner](tests/run.sh) builds the ClockQL image and starts a temporary MySQL 8.4 container
 with in-memory storage. The [integration tests](tests/integration.sql) cover timers, overtime, public holidays,
 monthly reports, and recalculation after moving or deleting entries.
 

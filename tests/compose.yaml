@@ -1,7 +1,7 @@
 services:
   mysql:
-    image: mysql:8.4
-    command: --character-set-server=utf8mb4
+    # Exercise the packaged SQL on a fresh database without mounting the source tree.
+    build: ..
     # Only the local client inside this disposable container can reach MySQL.
     network_mode: none
     environment:
@@ -10,8 +10,6 @@ services:
       MYSQL_ROOT_HOST: localhost
     tmpfs:
       - /var/lib/mysql
-    volumes:
-      - ../sql/create.sql:/docker-entrypoint-initdb.d/create.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
       interval: 5s

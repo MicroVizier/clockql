@@ -7,9 +7,10 @@ compose() {
     docker compose -f compose.yaml -p "clockql-test-$$" "$@"
 }
 
-trap 'compose down' EXIT
+# The generated image name is unique to this run, just like the container.
+trap 'compose down --rmi local' EXIT
 trap 'exit 1' HUP INT TERM
-if ! compose up -d --wait; then
+if ! compose up --build -d --wait; then
     compose logs mysql
     exit 1
 fi

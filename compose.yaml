@@ -3,8 +3,9 @@ name: clockql
 services:
   mysql:
     container_name: clockql
-    image: mysql:8.4
-    command: --character-set-server=utf8mb4
+    image: clockql:local
+    build: .
+    pull_policy: never
     environment:
       TZ: ${CLOCKQL_TZ:-UTC}
       MYSQL_DATABASE: clockql
@@ -16,7 +17,6 @@ services:
       - "127.0.0.1:${MYSQL_PORT:-3308}:3306"
     volumes:
       - mysql-clockql-data:/var/lib/mysql
-      - ./sql/create.sql:/docker-entrypoint-initdb.d/create.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
       interval: 5s

@@ -19,23 +19,26 @@ DELIMITER ;
 
 -- Freeze the session clock on a Monday so the timer never depends on wall time or weekends.
 SET timestamp = UNIX_TIMESTAMP('2024-01-08 09:00:00');
-CALL run();
+CALL clock_in();
 SET timestamp = UNIX_TIMESTAMP('2024-01-08 09:15:00');
-CALL run();
-CALL check_result('Repeated run keeps the original timer',
+CALL clock_in();
+CALL check_result('Repeated clock_in keeps the original timer',
     (SELECT COUNT(*) = 1 AND MIN(work_date) = '2024-01-08'
         AND MIN(start_time) = '09:00:00' AND COUNT(end_time) = 0 FROM time_entry));
 
 SET timestamp = UNIX_TIMESTAMP('2024-01-08 10:00:00');
-CALL pause();
-CALL check_result('Pause closes the timer after one hour',
+CALL clock_out();
+CALL check_result('clock_out closes the timer after one hour',
     (SELECT end_time = '10:00:00' AND duration = '01:00:00' FROM time_entry WHERE work_date = '2024-01-08'));
 
 -- A second session should add to the first, including the manual extension.
-CALL run();
+CALL clock_in();
 SET timestamp = UNIX_TIMESTAMP('2024-01-08 10:20:00');
-CALL pausePlus('00:10:00');
-CALL check_result('PausePlus adds ten minutes to the second session',
+CALL clock_out_in('00:10:00');
+-- The offset sets the end time immediately, even though the session clock is still at 10:20.
+CALL check_result('clock_out_in records a future end time immediately',
+    (SELECT end_time = '10:30:00' FROM time_entry WHERE work_date = '2024-01-08' AND start_time = '10:00:00'));
+CALL check_result('clock_out_in adds ten minutes to the second session',
     (SELECT duration = '01:30:00' FROM daily_summary WHERE work_date = '2024-01-08'));
 
 -- Exercise both manual input formats and the month boundary across New Year.
@@ -46,14 +49,14 @@ CALL check_result('Eight hours meet the weekday target',
 CALL check_result('Ten hours produce two hours of overtime',
     (SELECT duration = '10:00:00' AND overtime = '02:00:00' FROM daily_summary WHERE work_date = '2023-12-29'));
 CALL check_result('December summary excludes January sessions',
-    (SELECT `celkem za měsíc` = '18:00:00' AND `přesčas` = '02:00:00' FROM sum_last_month));
+    (SELECT `celkem za měsíc` = '18:00:00' AND `přesčas` = '02:00:00' FROM previous_month_summary));
 
 -- Check that the report joins a manual entry to its own daily summary and preserves the entry type.
 INSERT INTO time_entry (entry_type, work_date, start_time, duration)
 VALUES ('other', '2023-12-27', '10:00', '01:30');
 CALL check_result('December report shows the manual entry and its daily total',
     (SELECT `druh` = 'other' AND `konec` = '11:30:00' AND `celkem za den` = '01:30:00'
-     FROM report_last_month WHERE `datum` = '2023-12-27'));
+     FROM previous_month_report WHERE `datum` = '2023-12-27'));
 
 -- A weekday holiday and a Saturday should both count all work as time off in lieu.
 INSERT INTO holiday (work_date) VALUES ('2024-01-05');
@@ -64,7 +67,7 @@ CALL check_result('Holiday work has zero target and earns time off',
 CALL check_result('Weekend work has zero target and earns time off',
     (SELECT target_time = '00:00:00' AND time_off = '03:00:00' FROM daily_summary WHERE work_date = '2024-01-06'));
 CALL check_result('Current month summary excludes today',
-    (SELECT `celkem za měsíc` = '05:00:00' FROM sum_this_month));
+    (SELECT `celkem za měsíc` = '05:00:00' FROM current_month_summary));
 
 -- Keep another session on each date to isolate recalculation from empty-day semantics.
 INSERT INTO time_entry (work_date, start_time, duration) VALUES

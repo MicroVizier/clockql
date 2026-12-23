@@ -30,7 +30,7 @@ docker compose exec mysql mysql -u clockql -p clockql
 Enter `MYSQL_PASSWORD` when prompted. To check the installation, run the following query in the MySQL client.
 
 ```sql
-SELECT VERSION(), CURRENT_TIMESTAMP(), time_target(CURRENT_DATE());
+SELECT VERSION(), CURRENT_TIMESTAMP(), get_target_time(CURRENT_DATE());
 ```
 
 For a desktop SQL client, connect to `127.0.0.1:3308` with username and database `clockql`.
@@ -62,6 +62,7 @@ The script prints the results, removes the container on exit and returns a nonze
 
 ## Install on an existing MySQL server
 
+Use a fresh `clockql` database. The script does not migrate earlier schemas or remove triggers with old names.
 From the repository root, use a MySQL account with permission to create the database and its objects.
 
 ```sh
@@ -70,28 +71,40 @@ mysql -u root -p < sql/create.sql
 
 ## Usage
 
-### Run time tracking (if not running) and return working time per today.
-```CALL clockql.run();```
+### Track working time
 
-### Stop time tracking and return working time per today.
-```CALL clockql.pause();```
+Start a timer or check today's total if a timer is already running.
 
-### Stop my job and add extra 10 min.
-```CALL clockql.pausePlus('0:10');```
-
-### Today report.
 ```sql
-SELECT * FROM clockql.time_entry where work_date = CURRENT_DATE() order by start_time;
+CALL clockql.clock_in();
 ```
 
-### Last month track.
-```SELECT * FROM clockql.report_last_month;```
+Stop the timer and return today's total.
 
-### Summary for last month.
-```SELECT * FROM clockql.sum_last_month;```
+```sql
+CALL clockql.clock_out();
+```
 
-### Summary for this month up to yesterday.
-```SELECT * FROM clockql.sum_this_month;```
+To include another ten minutes, use this call instead of `clock_out()`.
+It records the future end time immediately.
+
+```sql
+CALL clockql.clock_out_in('00:10:00');
+```
+
+### Reports
+
+```sql
+-- Today's entries
+SELECT * FROM clockql.time_entry WHERE work_date = CURRENT_DATE() ORDER BY start_time;
+
+-- Entries and totals for the previous month
+SELECT * FROM clockql.previous_month_report;
+SELECT * FROM clockql.previous_month_summary;
+
+-- Current month through yesterday
+SELECT * FROM clockql.current_month_summary;
+```
 
 ### Example of manually entering 8 hours job that started at 7 o'clock.
 ```sql

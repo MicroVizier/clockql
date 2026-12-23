@@ -6,25 +6,25 @@
     -- INSTALACE: stačí spustit tento krátký skript.
     
     -- Spustí měření. Pokud už nějaké běží, nedělá nic. Vrací už odpracovaný čas za den.
-    CALL clockql.run();
+    CALL clockql.clock_in();
     
     -- Ukončí měření, pokud nějaké běží. Vrací odpracovaný čas za den.
-	CALL clockql.pause();
+	CALL clockql.clock_out();
     
     -- Vím, že budu končit za 10 minut.
-	CALL clockql.pausePlus('0:10');
+	CALL clockql.clock_out_in('00:10:00');
     
     -- Zobrazí dnešní měření.
     SELECT * FROM clockql.time_entry where work_date = CURRENT_DATE() order by start_time;
     
     -- Report za poslední měsíc.
-	SELECT * FROM clockql.report_last_month;
+	SELECT * FROM clockql.previous_month_report;
     
     -- Součty za poslední měsíc.
-	SELECT * FROM clockql.sum_last_month;
+	SELECT * FROM clockql.previous_month_summary;
     
     -- Součty za tento měsíc do včerejšího dne.
-	SELECT * FROM clockql.sum_this_month;
+	SELECT * FROM clockql.current_month_summary;
     
     -- Ruční zadání osmihodinové práce začínající v sedm ráno.
     insert into clockql.time_entry (work_date, start_time, duration)
@@ -85,8 +85,8 @@ CREATE TABLE IF NOT EXISTS `holiday` ( -- tabulka svátků – předpis pro nast
 insert ignore holiday (work_date) values -- example of days off
 ('2017-07-05'),('2017-07-06'),('2017-09-28'),('2017-11-17'),('2017-12-25'),('2017-12-26');
 
-DROP view IF EXISTS `report_last_month`;
-create view report_last_month as
+DROP view IF EXISTS `previous_month_report`;
+create view previous_month_report as
 select
     WEEKDAY(time_entry.work_date) + 1 `den v týdnu`,
     time_entry.work_date `datum`,
@@ -108,8 +108,8 @@ WHERE time_entry.work_date BETWEEN
 		ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(),INTERVAL 1 MONTH)), INTERVAL 0 DAY)
 order by time_entry.work_date, time_entry.start_time;
 
-DROP view IF EXISTS `sum_last_month`;
-create view sum_last_month as
+DROP view IF EXISTS `previous_month_summary`;
+create view previous_month_summary as
 SELECT 
 SEC_TO_TIME(SUM(TIME_TO_SEC(target_time))) `norma`,
 TIME_FORMAT(SEC_TO_TIME(SUM(TIME_TO_SEC(overtime))), '%T') `přesčas`,
@@ -121,8 +121,8 @@ WHERE work_date BETWEEN
 	AND 
 	ADDDATE(LAST_DAY(DATE_SUB(CURRENT_DATE(),INTERVAL 1 MONTH)), INTERVAL 0 DAY);
     
-DROP view IF EXISTS `sum_this_month`; -- tento měsíc do včerejšího dne
-create view sum_this_month as
+DROP view IF EXISTS `current_month_summary`; -- tento měsíc do včerejšího dne
+create view current_month_summary as
 SELECT 
 SEC_TO_TIME(SUM(TIME_TO_SEC(target_time))) `norma`,
 SEC_TO_TIME(SUM(TIME_TO_SEC(overtime))) `přesčas`,
@@ -134,9 +134,9 @@ WHERE work_date BETWEEN
 	AND 
 	DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY); -- do včera    
 
-DROP PROCEDURE IF EXISTS calc_sumec;
+DROP PROCEDURE IF EXISTS recalculate_daily_summary;
 delimiter |
-CREATE PROCEDURE calc_sumec(_dt date)
+CREATE PROCEDURE recalculate_daily_summary(_dt date)
 BEGIN
 	
 	update daily_summary set
@@ -155,16 +155,16 @@ BEGIN
 END|
 delimiter ;
 
-DROP TRIGGER IF EXISTS log_before_insert;
+DROP TRIGGER IF EXISTS time_entry_before_insert;
 delimiter |
-CREATE TRIGGER log_before_insert BEFORE INSERT ON time_entry
+CREATE TRIGGER time_entry_before_insert BEFORE INSERT ON time_entry
 FOR EACH ROW
 BEGIN
 	
     if (new.work_date is null) then SET NEW.work_date = current_date(); end if;
     if (new.start_time is null) then SET NEW.start_time = current_time(); end if;
     
-    insert ignore into daily_summary(work_date, target_time) values (new.work_date, time_target(new.work_date));
+    insert ignore into daily_summary(work_date, target_time) values (new.work_date, get_target_time(new.work_date));
     
     -- konec nemůže být menší než začátek, leda by to někdo stopnul druhý den ráno
     if (new.start_time > new.end_time) then
@@ -182,18 +182,18 @@ BEGIN
 END|
 delimiter ;
 
-DROP TRIGGER IF EXISTS log_after_insert;
+DROP TRIGGER IF EXISTS time_entry_after_insert;
 delimiter |
-CREATE TRIGGER log_after_insert AFTER INSERT ON time_entry
+CREATE TRIGGER time_entry_after_insert AFTER INSERT ON time_entry
 FOR EACH ROW
 BEGIN
-	call calc_sumec(new.work_date);
+	call recalculate_daily_summary(new.work_date);
 END|
 delimiter ;
 
-DROP TRIGGER IF EXISTS log_before_update;
+DROP TRIGGER IF EXISTS time_entry_before_update;
 delimiter |
-CREATE TRIGGER log_before_update BEFORE UPDATE ON time_entry
+CREATE TRIGGER time_entry_before_update BEFORE UPDATE ON time_entry
 FOR EACH ROW
 BEGIN
 
@@ -211,22 +211,22 @@ BEGIN
 END|
 delimiter ;
 
-DROP TRIGGER IF EXISTS log_after_update;
+DROP TRIGGER IF EXISTS time_entry_after_update;
 delimiter |
-CREATE TRIGGER log_after_update AFTER UPDATE ON time_entry
+CREATE TRIGGER time_entry_after_update AFTER UPDATE ON time_entry
 FOR EACH ROW
 BEGIN
 	if old.work_date <> new.work_date then
-		call calc_sumec(old.work_date);
+		call recalculate_daily_summary(old.work_date);
 	end if;
 
-	call calc_sumec(new.work_date);
+	call recalculate_daily_summary(new.work_date);
 END|
 delimiter ;
 
-DROP TRIGGER IF EXISTS sumec_before_update;
+DROP TRIGGER IF EXISTS daily_summary_before_update;
 delimiter |
-CREATE TRIGGER sumec_before_update BEFORE UPDATE ON daily_summary
+CREATE TRIGGER daily_summary_before_update BEFORE UPDATE ON daily_summary
 FOR EACH ROW
 BEGIN
 
@@ -236,18 +236,18 @@ BEGIN
 END|
 delimiter ;
 
-DROP TRIGGER IF EXISTS log_after_delete;
+DROP TRIGGER IF EXISTS time_entry_after_delete;
 delimiter |
-CREATE TRIGGER log_after_delete AFTER DELETE ON time_entry
+CREATE TRIGGER time_entry_after_delete AFTER DELETE ON time_entry
 FOR EACH ROW
 BEGIN
-	call calc_sumec(old.work_date);
+	call recalculate_daily_summary(old.work_date);
 END|
 delimiter ;
 
-DROP PROCEDURE IF EXISTS run;
+DROP PROCEDURE IF EXISTS clock_in;
 delimiter |
-CREATE PROCEDURE run()
+CREATE PROCEDURE clock_in()
 BEGIN
 
 	declare _id int(11) unsigned;
@@ -275,9 +275,9 @@ BEGIN
 END|
 delimiter ;
 
-DROP PROCEDURE IF EXISTS pause;
+DROP PROCEDURE IF EXISTS clock_out;
 delimiter |
-CREATE PROCEDURE pause()
+CREATE PROCEDURE clock_out()
 BEGIN
 	
     update time_entry set end_time = current_time() where end_time is null;
@@ -288,9 +288,9 @@ BEGIN
 END|
 delimiter ;
 
-DROP PROCEDURE IF EXISTS pausePlus;
+DROP PROCEDURE IF EXISTS clock_out_in;
 delimiter |
-CREATE PROCEDURE pausePlus(_add time)
+CREATE PROCEDURE clock_out_in(_add time)
 BEGIN
 	
     update time_entry set end_time = ADDTIME(current_time(), _add) where end_time is null;
@@ -301,9 +301,9 @@ BEGIN
 END|
 delimiter ;
 
-DROP FUNCTION IF EXISTS `time_target`;
+DROP FUNCTION IF EXISTS `get_target_time`;
 DELIMITER |
-CREATE FUNCTION `time_target`(_dt date) 
+CREATE FUNCTION `get_target_time`(_dt date)
 RETURNS time
 READS SQL DATA
 BEGIN

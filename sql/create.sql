@@ -282,8 +282,8 @@ BEGIN
                 WHERE work_date = CURRENT_DATE()
             );
 
-            INSERT INTO time_entry (start_time)
-            VALUES (IF(_last_end > CURRENT_TIME(), _last_end, CURRENT_TIME()));
+            INSERT INTO time_entry (work_date, start_time)
+            VALUES (CURRENT_DATE(), IF(_last_end > CURRENT_TIME(), _last_end, CURRENT_TIME()));
 
             SET _id = (SELECT LAST_INSERT_ID());
         END;

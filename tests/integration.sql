@@ -39,6 +39,31 @@ BEGIN
         rejected AND (SELECT COUNT(*) = 1 FROM time_entry WHERE end_time IS NULL));
 END|
 
+-- A failed correction must never silently replace the supplied time with 23:59.
+CREATE PROCEDURE check_rejected_end(label_text VARCHAR(120), requested_end TIME)
+BEGIN
+    DECLARE rejected BOOLEAN DEFAULT FALSE;
+    BEGIN
+        DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' SET rejected = TRUE;
+        CALL clock_out_at(requested_end);
+    END;
+    CALL check_result(label_text, rejected);
+END|
+
+-- Each ordinary timer command must leave a forgotten timer available for explicit correction.
+CREATE PROCEDURE check_forgotten_timer()
+BEGIN
+    DECLARE failures INT DEFAULT 0;
+    BEGIN
+        DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' SET failures = failures + 1;
+        CALL clock_in();
+        CALL clock_out();
+        CALL clock_out_in('00:10:00');
+    END;
+    CALL check_result('Ordinary timer calls reject an unfinished timer from another day',
+        failures = 3 AND (SELECT COUNT(*) = 1 FROM time_entry WHERE end_time IS NULL));
+END|
+
 -- A missing setting must not silently revert a custom workday to eight hours.
 CREATE PROCEDURE check_missing_target()
 BEGIN
@@ -202,6 +227,33 @@ CALL check_result('Moving the last entry out of a month removes its target',
 CALL check_result('The destination month counts the merged day only once',
     (SELECT target_time = '07:30:00' AND monthly_duration = '07:30:00' AND overtime = '00:00:00'
      FROM current_month_summary));
+
+-- Cross a month boundary so an accidental use of today's date is visible in both summaries.
+SET timestamp = UNIX_TIMESTAMP('2024-04-30 08:00:00');
+CALL clock_in();
+SET timestamp = UNIX_TIMESTAMP('2024-04-30 12:30:00');
+CALL clock_out_at('12:00:00');
+CALL clock_in();
+SET timestamp = UNIX_TIMESTAMP('2024-05-02 09:00:00');
+CALL check_forgotten_timer();
+CALL check_rejected_end('An end before the timer start is rejected', '12:29:59');
+CALL check_rejected_end('An end after midnight is rejected', '24:00:01');
+CALL check_rejected_end('A missing end time is rejected', NULL);
+CALL check_result('Rejected corrections preserve the original timer',
+    (SELECT COUNT(*) = 1 FROM time_entry WHERE work_date = '2024-04-30'
+        AND start_time = '12:30:00' AND end_time IS NULL AND duration IS NULL));
+CALL clock_out_at('16:30:00');
+CALL check_result('Correction counts both sessions on the original day only',
+    (SELECT duration = '08:00:00' FROM daily_summary WHERE work_date = '2024-04-30')
+    AND NOT EXISTS (SELECT 1 FROM daily_summary WHERE work_date = CURRENT_DATE()));
+CALL check_rejected_end('An explicit end requires an active timer', '16:30:00');
+
+-- The last second of the day must count, and a corrected timer must free the active slot.
+SET timestamp = UNIX_TIMESTAMP('2024-05-02 23:59:59');
+CALL clock_in();
+CALL clock_out_at('24:00:00');
+CALL check_result('An exact midnight end includes the last second of the work date',
+    (SELECT duration = '00:00:01' FROM daily_summary WHERE work_date = CURRENT_DATE()));
 
 DELETE FROM settings WHERE id = 1;
 CALL check_missing_target();

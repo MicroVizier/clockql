@@ -12,6 +12,9 @@
     -- Alternatively, record an end time ten minutes from now.
     CALL clockql.clock_out_in('00:10:00');
 
+    -- Close a forgotten timer at 4:30 PM on its original work date.
+    CALL clockql.clock_out_at('16:30:00');
+
     -- List today's entries in chronological order.
     SELECT *
     FROM clockql.time_entry
@@ -264,20 +267,25 @@ DROP PROCEDURE IF EXISTS clock_in;
 DELIMITER |
 CREATE PROCEDURE clock_in()
 BEGIN
-    DECLARE _id INT(11) UNSIGNED;
+    DECLARE _open_date DATE;
+    DECLARE _message VARCHAR(128);
     DECLARE _total TIME;
     DECLARE _open TIME;
     DECLARE _last_end TIME;
 
-    SET _id = (
-        SELECT id
+    SET _open_date = (
+        SELECT work_date
         FROM time_entry
         WHERE end_time IS NULL
-        LIMIT 1
     );
 
+    IF _open_date <> CURRENT_DATE() THEN
+        SET _message = CONCAT('Unfinished timer from ', _open_date, '. Use clock_out_at() to close it.');
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = _message;
+    END IF;
+
     -- Start a new entry only when no timer is running.
-    IF (_id IS NULL) THEN
+    IF (_open_date IS NULL) THEN
         BEGIN
             SET _last_end = (
                 SELECT MAX(end_time)
@@ -285,7 +293,7 @@ BEGIN
                 WHERE work_date = CURRENT_DATE()
             );
 
-            -- A future start would look like an overnight shift if closed immediately.
+            -- A new timer must not overlap a previously recorded end time.
             IF _last_end > CURRENT_TIME() THEN
                 SIGNAL SQLSTATE '45000'
                     SET MESSAGE_TEXT = 'Cannot clock in before the previous entry ends';
@@ -305,7 +313,7 @@ BEGIN
     SET _open = (
         SELECT TIMEDIFF(CURRENT_TIME(), start_time)
         FROM time_entry
-        WHERE end_time IS NULL
+        WHERE end_time IS NULL AND work_date = CURRENT_DATE()
     );
 
     SET _total = ADDTIME(
@@ -319,37 +327,60 @@ BEGIN
 END|
 DELIMITER ;
 
-DROP PROCEDURE IF EXISTS clock_out;
+-- Only an explicit end time can close a timer from a different work date.
+DROP PROCEDURE IF EXISTS finish_timer;
 DELIMITER |
-CREATE PROCEDURE clock_out()
+CREATE PROCEDURE finish_timer(_end_time TIME, _explicit BOOLEAN)
 BEGIN
-    UPDATE time_entry
-    SET end_time = CURRENT_TIME()
-    WHERE end_time IS NULL;
+    DECLARE _id INT UNSIGNED;
+    DECLARE _date DATE;
+    DECLARE _start TIME;
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET _id = NULL;
+
+    SELECT id, work_date, start_time INTO _id, _date, _start
+    FROM time_entry WHERE end_time IS NULL;
+
+    IF _id IS NULL THEN
+        IF _explicit THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'No timer is running';
+        END IF;
+        -- Repeated clock_out calls still return today's total.
+        SET _date = CURRENT_DATE();
+    ELSE
+        IF NOT _explicit AND _date <> CURRENT_DATE() THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Use clock_out_at() to close a timer from another date';
+        END IF;
+        IF _end_time IS NULL OR _end_time < _start OR _end_time > '24:00:00' THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'End time must be between the timer start and 24:00:00';
+        END IF;
+
+        -- A concurrent edit or restart must not redirect this request to a different timer.
+        UPDATE time_entry SET end_time = _end_time
+        WHERE id = _id AND end_time IS NULL AND work_date = _date AND start_time = _start;
+        IF ROW_COUNT() = 0 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The active timer changed during clock-out';
+        END IF;
+    END IF;
 
     SELECT
         duration AS daily_duration,
         CAST(TIME_TO_SEC(duration) / (60 * 60) AS DECIMAL(10, 2)) AS daily_hours
     FROM daily_summary
-    WHERE work_date = CURRENT_DATE();
+    WHERE work_date = _date;
 END|
 DELIMITER ;
+
+DROP PROCEDURE IF EXISTS clock_out;
+CREATE PROCEDURE clock_out()
+    CALL finish_timer(CURRENT_TIME(), FALSE);
 
 DROP PROCEDURE IF EXISTS clock_out_in;
-DELIMITER |
 CREATE PROCEDURE clock_out_in(_add TIME)
-BEGIN
-    UPDATE time_entry
-    SET end_time = ADDTIME(CURRENT_TIME(), _add)
-    WHERE end_time IS NULL;
+    CALL finish_timer(ADDTIME(CURRENT_TIME(), _add), FALSE);
 
-    SELECT
-        duration AS daily_duration,
-        CAST(TIME_TO_SEC(duration) / (60 * 60) AS DECIMAL(10, 2)) AS daily_hours
-    FROM daily_summary
-    WHERE work_date = CURRENT_DATE();
-END|
-DELIMITER ;
+DROP PROCEDURE IF EXISTS clock_out_at;
+CREATE PROCEDURE clock_out_at(_end_time TIME)
+    CALL finish_timer(_end_time, TRUE);
 
 DROP FUNCTION IF EXISTS `get_target_time`;
 DELIMITER |

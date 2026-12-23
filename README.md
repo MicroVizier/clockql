@@ -173,19 +173,11 @@ Weekends and registered public holidays always return a zero target from `get_ta
 If the settings row is missing, weekday lookups raise an error. Restore the row with your intended
 target or run the `INSERT IGNORE INTO settings` statement from [sql/create.sql](sql/create.sql) for the default.
 
-### Update an existing ClockQL database
-
-Back up the database and pause writes. For an existing installation with the same table layout,
-run [sql/create.sql](sql/create.sql) again using the MySQL client with administrative privileges.
-It preserves entries and existing settings, creates missing tables, and replaces the views, triggers,
-procedures, and functions. This applies the timer and monthly report fixes to existing installations.
-It does not repair previously recorded incorrect times. Review those entries separately.
-
 ## Usage
 
 ### Track working time
 
-Call `clock_in()` to start a timer. Calling it again while the timer is running returns today's total,
+Call `clock_in()` to start a timer. Calling it again on the same day while the timer is running returns today's total,
 including the open entry, without starting another timer.
 
 Only one timer can run across all dates and clients. If two clients try to insert an open entry
@@ -210,13 +202,27 @@ You can start another timer at the recorded end time or later.
 CALL clockql.clock_out_in('00:10:00');
 ```
 
-The timer procedures return today's total as both `daily_duration` and decimal `daily_hours`.
+The timer procedures return the work date's total as both `daily_duration` and decimal `daily_hours`.
 For example, 90 minutes appears as `01:30:00` and `1.50`.
 
-Keep each entry within one calendar day. If the end time is earlier than the start time,
-ClockQL sets it to `23:59` on the start date. Record the remaining time on the next date separately.
+### Close a forgotten timer
+
+If a timer is still open from another date, `clock_in()`, `clock_out()`, and `clock_out_in()` raise an error
+and leave it open. Check the original start and supply the actual end time on that date.
+
+```sql
+SELECT work_date, start_time FROM clockql.time_entry WHERE end_time IS NULL;
+CALL clockql.clock_out_at('16:30:00');
+```
+
+`clock_out_at()` also works for today's timer. It requires an open timer and accepts an end time from the
+start time through `24:00:00`, inclusive. It returns the total for the original work date.
+For work across midnight, close the timer at `24:00:00` and record the next day's hours separately.
 
 ### Record time manually
+
+Keep each entry within one calendar day. If a manually supplied end time is earlier than the start time,
+ClockQL sets it to `23:59` on the start date.
 
 Provide a start time and either a duration or an end time. The default entry type is `job`.
 Try this example with the default eight-hour target to check the overtime calculation.

@@ -1,6 +1,6 @@
 <div align="center">
 
-# <img src="assets/clockql.svg" alt="" width="32" height="32" align="middle"> ClockQL
+# ClockQL
 
 **Time tracking in pure SQL.**
 
@@ -8,26 +8,38 @@
 [![MySQL 8.4][mysql-badge]][mysql-manual]
 [![MIT License][license-badge]](LICENSE)
 
+[Features](#features) ·
 [Docker Compose](#installation-with-docker-compose) ·
 [MySQL](#installation-on-an-existing-mysql-server) ·
+[Configuration](#configuration) ·
 [Usage](#usage) ·
 [Reports](#reports) ·
 [Testing](#run-integration-tests)
 
 </div>
 
-Track working hours and calculate overtime directly in MySQL. ClockQL uses stored procedures to run a timer,
-triggers to update daily totals, and views to report monthly hours. All of it lives in [one SQL script](sql/create.sql).
+Track working hours and calculate overtime directly in MySQL. Each ClockQL database is designed for one person.
+All clients share the same timer and work history. [One SQL script](sql/create.sql) sets up the timer,
+automatic daily totals, and monthly reports.
 
-```sql
-CALL clockql.clock_in();
--- When you finish working:
-CALL clockql.clock_out();
-```
+![ClockQL demo showing a shift from 08:00 to 17:30 with 1 hour and 30 minutes of overtime](assets/clockql-demo.gif)
 
-ClockQL is designed for one person per database. All clients share the same timer and work history.
-Use any MySQL client to [track time](#track-working-time), [enter hours manually](#record-time-manually),
-or [run reports](#reports).
+## Features
+
+⏱️ **[Shared timer](#track-working-time)**<br>
+Clock in from one MySQL client and clock out from another.
+
+📝 **[Manual entries](#record-time-manually)**<br>
+Log work, leave, or appointments with a start time and either a duration or an end time.
+
+⚖️ **[Daily overtime](#work-targets-and-public-holidays)**<br>
+Set a [weekday target](#weekday-target) and see how far above or below it you are.
+
+🔄 **Automatic recalculation**<br>
+Move an entry to another date and ClockQL updates both days’ totals automatically.
+
+📊 **[Monthly reports](#reports)**<br>
+Check this month’s totals through yesterday or review last month’s totals and individual entries.
 
 ## Installation with Docker Compose
 
@@ -40,6 +52,7 @@ cp .env.example .env
 
 Set different, non-empty passwords for `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` in `.env`.
 Git ignores this file. Change `MYSQL_PORT` if port 3308 is already in use.
+Set `CLOCKQL_TZ` to your [time zone](#time-zone) before starting MySQL. The default is `UTC`.
 
 ```sh
 docker compose up -d --wait
@@ -53,7 +66,7 @@ SELECT VERSION(), CURRENT_TIMESTAMP(), clockql.get_target_time(CURRENT_DATE());
 ```
 
 For a desktop SQL client, connect to `127.0.0.1:3308` by default. Both the username and database are `clockql`.
-The [Compose configuration](compose.yaml) uses MySQL 8.4, `utf8mb4`, and the `Europe/Prague` time zone.
+The [Compose configuration](compose.yaml) uses MySQL 8.4 and `utf8mb4`.
 
 ### Stop and restart
 
@@ -78,6 +91,39 @@ stored procedures, and functions. From the repository root, run the following co
 ```sh
 mysql -u root -p < sql/create.sql
 ```
+
+## Configuration
+
+### Time zone
+
+ClockQL uses the MySQL session clock for timers and report dates. Keep all clients in the same time zone.
+With Docker Compose, set an IANA time zone in `.env`. To keep the previous Prague default, add this line
+before restarting the container.
+
+```dotenv
+CLOCKQL_TZ=Europe/Prague
+```
+
+Stop any running timer before changing time zones. Run `docker compose up -d --wait` and reconnect.
+Existing dates and times stay as recorded. On a standalone MySQL server, configure the server or each
+client session directly. Check the local time with `SELECT CURRENT_TIMESTAMP(), @@session.time_zone;`.
+
+### Weekday target
+
+The default is eight hours per weekday. To use a seven-and-a-half-hour day, run this once from any MySQL client.
+
+```sql
+UPDATE clockql.settings SET weekday_target = '07:30:00' WHERE id = 1;
+```
+
+Use a duration greater than zero and less than 24 hours. All clients share this setting.
+Each date keeps the target assigned when its first entry was recorded, even if you add more entries later.
+Weekends and registered public holidays always return a zero target from `get_target_time()`.
+
+For an existing installation without `clockql.settings`, back up the database and pause writes first.
+Run the `CREATE TABLE IF NOT EXISTS settings` and `INSERT IGNORE INTO settings` statements from
+[sql/create.sql](sql/create.sql) in the `clockql` database, then run the entire `get_target_time` block
+from `DROP FUNCTION` through the final `DELIMITER ;` in the MySQL command-line client.
 
 ## Usage
 
@@ -112,7 +158,7 @@ ClockQL sets it to `23:59` on the start date. Record the remaining time on the n
 ### Record time manually
 
 Provide a start time and either a duration or an end time. The default entry type is `job`.
-Try this example on a fresh installation to check the overtime calculation.
+Try this example with the default eight-hour target to check the overtime calculation.
 
 ```sql
 INSERT INTO clockql.time_entry (work_date, start_time, end_time)
@@ -140,7 +186,7 @@ VALUES ('other', '2024-01-11', '13:30', '14:15', 'Medical appointment');
 
 ### Work targets and public holidays
 
-Weekdays have an eight-hour target. Weekends and dates in the `holiday` table have a zero target.
+Weekdays use the [configured target](#weekday-target). Weekends and dates in the `holiday` table have a zero target.
 The installation script includes six example dates from 2017. Add your own public holidays
 **before the first entry for each date**. Adding a holiday later leaves the stored daily target unchanged.
 

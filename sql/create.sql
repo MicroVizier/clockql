@@ -46,10 +46,18 @@ CREATE DATABASE IF NOT EXISTS `clockql`; -- DEFAULT CHARACTER SET utf8 COLLATE u
 
 USE clockql;
 
+-- A single weekday target shared by all clients. Reinstalling preserves the user's choice.
+CREATE TABLE IF NOT EXISTS settings (
+    id TINYINT PRIMARY KEY CHECK (id = 1),
+    weekday_target TIME NOT NULL CHECK (weekday_target > '00:00:00' AND weekday_target < '24:00:00')
+) ENGINE = InnoDB;
+
+INSERT IGNORE INTO settings (id, weekday_target) VALUES (1, '08:00:00');
+
 -- Daily totals for each date with recorded entries
 CREATE TABLE IF NOT EXISTS `daily_summary` (
     `work_date` DATE NOT NULL,
-    `target_time` TIME NOT NULL DEFAULT '08:00', -- Default eight-hour workday
+    `target_time` TIME NOT NULL, -- Snapshot taken when the first entry creates the summary
     `overtime` TIME, -- Signed difference between duration and target time
     `time_off` TIME, -- Time off earned by working on a day with a zero target
     `duration` TIME, -- Total duration of completed entries
@@ -83,16 +91,6 @@ CREATE TABLE IF NOT EXISTS `holiday` (
     `note` VARCHAR(255),
     PRIMARY KEY (`work_date`)
 ) ENGINE = InnoDB;
-
--- Example of days off
-INSERT IGNORE holiday (work_date)
-VALUES
-    ('2017-07-05'),
-    ('2017-07-06'),
-    ('2017-09-28'),
-    ('2017-11-17'),
-    ('2017-12-25'),
-    ('2017-12-26');
 
 DROP VIEW IF EXISTS `previous_month_report`;
 CREATE VIEW previous_month_report AS
@@ -352,20 +350,14 @@ CREATE FUNCTION `get_target_time`(_dt DATE)
 RETURNS TIME
 READS SQL DATA
 BEGIN
-    DECLARE result TIME;
-
-    IF (
+    IF WEEKDAY(_dt) >= 5 OR EXISTS (
         SELECT 1 = 1
         FROM holiday
         WHERE work_date = _dt
-        LIMIT 1
     ) THEN
-        SET result = '00:00'; -- Public holiday
-    ELSE
-        -- Weekends have a zero target. Other weekdays have an eight-hour target.
-        SET result = IF(WEEKDAY(_dt) + 1 > 5, '00:00', '08:00');
+        RETURN '00:00:00';
     END IF;
 
-    RETURN result;
+    RETURN COALESCE((SELECT weekday_target FROM settings WHERE id = 1), '08:00:00');
 END|
 DELIMITER ;

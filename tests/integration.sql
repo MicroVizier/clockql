@@ -110,4 +110,16 @@ CALL check_result('Deletion removes exactly one session', @deleted_rows = 1);
 CALL check_result('Deleting a session preserves only the remaining hours',
     (SELECT duration = '03:00:00' FROM daily_summary WHERE work_date = '2024-01-11'));
 
+-- A fractional workday must affect new summaries without changing the balance on an existing date.
+UPDATE settings SET weekday_target = '07:30:00' WHERE id = 1;
+INSERT INTO time_entry (work_date, start_time, duration) VALUES
+    ('2024-01-12', '08:00', '08:00'), ('2024-01-11', '13:00', '01:00');
+CALL check_result('A custom target changes overtime for new dates',
+    (SELECT target_time = '07:30:00' AND overtime = '00:30:00' FROM daily_summary WHERE work_date = '2024-01-12'));
+CALL check_result('Another entry on an existing date keeps the original target',
+    (SELECT target_time = '08:00:00' AND overtime = '-04:00:00' FROM daily_summary WHERE work_date = '2024-01-11'));
+-- Check the function directly so saved summaries cannot mask a change in holiday or weekend rules.
+CALL check_result('Non-working days still have a zero target',
+    get_target_time('2024-01-05') = '00:00:00' AND get_target_time('2024-01-06') = '00:00:00');
+
 CALL finish_tests();

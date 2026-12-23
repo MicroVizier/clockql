@@ -6,7 +6,7 @@ services:
     image: mysql:8.4
     command: --character-set-server=utf8mb4
     environment:
-      TZ: Europe/Prague
+      TZ: ${CLOCKQL_TZ:-UTC}
       MYSQL_DATABASE: clockql
       MYSQL_USER: clockql
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}

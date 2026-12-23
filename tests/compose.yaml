@@ -5,7 +5,7 @@ services:
     # Only the local client inside this disposable container can reach MySQL.
     network_mode: none
     environment:
-      TZ: Europe/Prague
+      TZ: ${CLOCKQL_TZ:-UTC}
       MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
       MYSQL_ROOT_HOST: localhost
     tmpfs:
